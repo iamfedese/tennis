@@ -1,0 +1,30 @@
+{
+  "velasco": {
+    "name": "Dario Velasco", "sex": "m",
+    "macro": {"gender": 1, "age": 0.13, "muscle": 0.80, "weight": 0.40, "height": 0.66, "proportions": 0.80, "african": 0.10, "asian": 0.05, "caucasian": 0.85},
+    "detail": {"chin/chin-bones-incr": 0.35, "chin/chin-prominent-incr": 0.25, "cheek/l-cheek-bones-incr": 0.3, "cheek/r-cheek-bones-incr": 0.3, "torso/torso-vshape-incr": 0.4, "head/head-square": 0.25, "neck/neck-scale-horiz-incr": 0.2, "eyebrows/eyebrows-trans-forward": 0.25},
+    "skin": "young_caucasian_male", "skinTint": "#f2d2b4", "eyes": "brown", "brows": "eyebrow002", "lashes": "eyelashes02", "hair": "short02", "hairColor": "#33231a",
+    "kit": {"base": "#f4f2ec", "accent": "#d8432b", "trim": "#1d2b4f", "bottom": "#1d2b4f", "bottomTrim": "#d8432b", "band": "#f4f2ec", "racket": "#d8432b"}
+  },
+  "osei": {
+    "name": "Amara Osei", "sex": "f",
+    "macro": {"gender": 0, "age": 0.12, "muscle": 0.72, "weight": 0.42, "height": 0.68, "proportions": 0.80, "cupSize": 0.35, "firmness": 0.8, "african": 0.90, "asian": 0.03, "caucasian": 0.07},
+    "detail": {"cheek/l-cheek-bones-incr": 0.35, "cheek/r-cheek-bones-incr": 0.35, "head/head-oval": 0.4, "neck/neck-scale-vert-incr": 0.2},
+    "skin": "young_african_female", "skinTint": "#ffffff", "eyes": "brown", "brows": "eyebrow006", "lashes": "eyelashes01", "hair": "ponytail01", "hairColor": "#1e1613",
+    "kit": {"base": "#f7cf3a", "accent": "#0d7a82", "trim": "#ffffff", "bottom": "#0d7a82", "bottomTrim": "#f7cf3a", "band": "#ffffff", "racket": "#0d7a82"}
+  },
+  "arato": {
+    "name": "Kenji Arato", "sex": "m",
+    "macro": {"gender": 1, "age": 0.11, "muscle": 0.72, "weight": 0.36, "height": 0.52, "proportions": 0.78, "african": 0.02, "asian": 0.94, "caucasian": 0.04},
+    "detail": {"chin/chin-bones-incr": 0.15, "cheek/l-cheek-bones-incr": 0.2, "cheek/r-cheek-bones-incr": 0.2, "torso/torso-vshape-incr": 0.35, "neck/neck-scale-horiz-incr": 0.15},
+    "skin": "young_asian_male", "skinTint": "#f8dfc8", "eyes": "brown", "brows": "eyebrow009", "lashes": "eyelashes02", "hair": "short04", "hairColor": "#1a1412",
+    "kit": {"base": "#23262e", "accent": "#e4f85a", "trim": "#e4f85a", "bottom": "#f2f2f0", "bottomTrim": "#23262e", "band": "#23262e", "racket": "#22252c"}
+  },
+  "dahlgren": {
+    "name": "Linnea Dahlgren", "sex": "f",
+    "macro": {"gender": 0, "age": 0.12, "muscle": 0.70, "weight": 0.42, "height": 0.72, "proportions": 0.78, "cupSize": 0.4, "firmness": 0.8, "african": 0, "asian": 0, "caucasian": 1},
+    "detail": {"cheek/l-cheek-bones-incr": 0.25, "cheek/r-cheek-bones-incr": 0.25, "chin/chin-bones-incr": 0.1, "neck/neck-scale-vert-incr": 0.15},
+    "skin": "young_caucasian_female", "skinTint": "#f8dcc6", "eyes": "blue", "brows": "eyebrow006", "lashes": "eyelashes01", "hair": "ponytail01", "hairColor": "#c79a55",
+    "kit": {"base": "#fbfbf8", "accent": "#6b4fd0", "trim": "#6b4fd0", "bottom": "#fbfbf8", "bottomTrim": "#6b4fd0", "band": "#6b4fd0", "racket": "#6b4fd0"}
+  }
+}

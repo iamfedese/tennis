@@ -1,0 +1,42 @@
+<!DOCTYPE html><meta charset=utf-8><title>Stroke contact sheet</title><style>body{margin:0;background:#667}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { loadCharacter } from './src/character.js';
+import { Animator } from './src/anim.js';
+import { makeRacket } from './src/racket.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .9; r.autoClear = false; document.body.append(r.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#8d9aa8'); sc.add(new THREE.HemisphereLight('#cfe2ff', '#a06a4a', 1.6));
+const sun = new THREE.DirectionalLight('#ffe3c0', 3); sun.position.set(3, 5, 4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sun.shadow.normalBias = .02; sc.add(sun);
+const f = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: '#b5623c' })); f.rotation.x = -Math.PI / 2; f.receiveShadow = true; sc.add(f); sc.add(new THREE.GridHelper(20, 20, '#d08060', '#c07050'));
+const roster = await (await fetch('assets/roster.json')).json(), motion = await (await fetch('assets/motion.json')).json();
+const id = q.get('id') ?? 'velasco', ch = await loadCharacter(id, roster), an = new Animator(ch, motion), rk = makeRacket(ch.cfg.kit.racket);
+sc.add(ch.root); ch.root.add(rk);
+const ball = new THREE.Mesh(new THREE.SphereGeometry(.0335, 16, 12), new THREE.MeshStandardMaterial({ color: '#d8f03c' })); sc.add(ball);
+const kind = q.get('k') ?? 'forehand', y = +(q.get('y') ?? 1), view = q.get('v') ?? 'front';
+const C = { forehand: [.92, y, .48], sliceFh: [.92, y, .48], backhand: [-.84, y, .48], slice: [-.84, y, .48], volleyFh: [.92, y, .48], volleyBh: [-.84, y, .48], overhead: [.18, 2.5, .3], serve: [.14, 2.62, .42] }[kind] ?? [.9, 1, .48];
+const base = { x: 0, z: 0, vx: 0, vz: 0, side: -1, phase: 'Free', phaseT: 0, ttc: 0, charge: 0, contact: new THREE.Vector3(-C[0], C[1], C[2]), stroke: /Bh|back|^slice$/.test(kind) ? 'Backhand' : kind === 'overhead' ? 'Overhead' : 'Forehand', button: /slice/.test(kind) ? 2 : 1, volley: /volley/.test(kind), ballSide: 0, mood: 0, idle: false };
+const cols = +(q.get('c') ?? 6), rows = +(q.get('r') ?? 2), n = cols * rows, w = innerWidth / cols, h = innerHeight / rows;
+const cam = new THREE.PerspectiveCamera(30, w / h, .1, 60);
+const dive = q.has('dive'), run = q.get('run'), t0 = kind === 'serve' ? 0 : -(+(q.get('pre') ?? .7)), t1 = kind === 'serve' ? 1.7 : +(q.get('post') ?? .6);
+let t = -1.6; const dt = 1 / 60; r.clear();
+const snaps = run ? Array.from({ length: n }, (_, i) => i * .07) : kind === 'serve' ? [.0, .2, .32, .55, .85, .98, 1.04, 1.09, 1.12, 1.2, 1.32, 1.55] : [-.62, -.45, -.34, -.2, -.12, -.05, 0, .05, .1, .19, .35, .55];
+let k = 0;
+while (k < n) {
+  t += dt; const s = { ...base };
+  if (run) { const [a, b] = run.split(',').map(Number); s.vx = -a * s.side * -1 * 1; s.vx = -a; s.vz = b; s.x = s.vx * t; s.z = s.vz * t; }
+  else if (kind === 'serve') { s.phase = t < 0 ? 'ServeReady' : t < 1.12 ? 'Toss' : 'Free'; s.phaseT = Math.max(0, t); s.ttc = t > .9 && t < 1.12 ? 1.12 - t : 0; s.serveContact = s.contact; if (t >= 1.12 && t - dt < 1.12) an.onHit(); }
+  else if (kind === 'joy' || kind === 'sad') s.mood = kind === 'joy' ? 1 : -1; else if (kind === 'carry') s.idle = true; else if (kind === 'ready') {}
+  else { if (t > t0 && t < 0) { s.phase = dive ? 'Dive' : 'Commit'; s.ttc = -t; } else if (t >= 0) { if (t - dt < 0) an.onHit(); s.phase = dive ? 'GetUp' : t < .3 ? 'Follow' : 'Free'; s.phaseT = t; } if (dive) { const u = Math.min(0, t); s.x = -1.6 * u * -1; s.vx = t < 0 ? -4.5 : 0; s.x = t < 0 ? -u * 4.5 : 0; s.contact = new THREE.Vector3(-1.75, .5, .5); } }
+  const bp = kind === 'serve' ? new THREE.Vector3(-.14, t < .3 ? 1.1 : 1.92 + 5.15 * (t - .3) - 4.9 * (t - .3) ** 2, .42) : s.contact.clone().add(new THREE.Vector3(0, 0, Math.abs(t) * 12));
+  if (kind === 'serve' && t > 1.12) bp.set(-.14, 2.6, .42 + (t - 1.12) * 40);
+  an.update(dt, s, bp); rk.position.copy(an.racketPos); rk.quaternion.copy(an.racketQ); ball.position.copy(bp);
+  if (t >= snaps[k] - 1e-6) {
+    const tx = s.x, tz = s.z; const V = { front: [1.2, 1.35, 5.6], side: [-5.4, 1.4, .8], back: [-.6, 1.9, -5.6], top: [.5, 5.2, .5] }[view];
+    cam.position.set(tx + V[0], V[1], tz + V[2]); cam.lookAt(tx, kind === 'serve' || kind === 'overhead' ? 1.25 : .95, tz); sun.position.set(tx + 3, 5, tz + 4); sun.target.position.set(tx, 0, tz); sun.target.updateMatrixWorld();
+    const X = (k % cols) * w, Y = innerHeight - (Math.floor(k / cols) + 1) * h; r.setViewport(X, Y, w, h); r.setScissor(X, Y, w, h); r.setScissorTest(true); r.clear(); r.render(sc, cam); k++;
+  }
+}
+document.title = 'ready';
+</script>
