@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Golden Set</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="claude:search" content="Golden Set is a playable 3D arcade tennis game prototype in the style of classic arcade tennis. Pick one of four invented players, a clay court at golden hour or a hard court at night, and play the computer, a friend on the same screen, or watch a match. Works with keyboard, gamepad or touch, with replays, a packed stadium and synthesised sound.">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cut"></div>
+<div id="load"><b>GOLDEN SET</b><i><s id="bar"></s></i><p id="loadmsg">Warming up</p></div>
+<section id="menu" hidden>
+  <header><h1>Golden Set</h1></header>
+  <div class="who"><button id="prev" aria-label="Previous player">‹</button><div><h2 id="pname"></h2><p id="pstyle"></p><dl id="pstats"></dl></div><button id="next" aria-label="Next player">›</button></div>
+  <div class="opts">
+    <label>Mode<select id="mode"><option value="cpu">1 player</option><option value="two">2 players, one screen</option><option value="demo">Watch the CPU</option></select></label>
+    <label>Opponent<select id="opp"></select></label>
+    <label>Court<select id="venue"><option value="clay">Costa Aurea, clay</option><option value="hard">Harbour City, hard, night</option></select></label>
+    <label>Difficulty<select id="skill"><option value="0.3">Club</option><option value="0.5" selected>Tour</option><option value="0.7">Top ten</option><option value="0.9">Number one</option></select></label>
+    <label>Match<select id="len"><option value="2">First to 2 games</option><option value="4">First to 4 games</option><option value="6">Full set</option></select></label>
+    <button id="play">Play</button>
+  </div>
+  <footer id="keys"></footer>
+</section>
+<section id="hud" hidden>
+  <table id="score"><tbody><tr><td class="sv"></td><th></th><td class="g"></td><td class="p"></td></tr><tr><td class="sv"></td><th></th><td class="g"></td><td class="p"></td></tr></tbody></table>
+  <div id="call"></div><div id="tip"></div><div id="speed"></div>
+  <div id="meter"><i></i><b></b></div>
+  <div id="replay">Replay<small>press a shot button to skip</small></div>
+  <button id="pause" aria-label="Pause">II</button>
+</section>
+<div id="touch" hidden><div id="stick"><i></i></div><button data-b="1">Top</button><button data-b="2">Slice</button><button data-b="4">Lob</button></div>
+<section id="over" hidden><h2 id="ot"></h2><p id="os"></p><div><button id="again">Play</button><button id="quit">Menu</button></div></section>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

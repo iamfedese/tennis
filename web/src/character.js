@@ -77,7 +77,7 @@ function skinShading(mat) {
         float nl = dot( geometryNormal, directLight.direction );
         vec3 wrap = clamp( ( vec3( nl ) + vec3( 0.42, 0.16, 0.10 ) ) / ( 1.0 + vec3( 0.42, 0.16, 0.10 ) ), 0.0, 1.0 );
         vec3 extra = max( wrap - vec3( clamp( nl, 0.0, 1.0 ) ), 0.0 );
-        reflectedLight.directDiffuse += extra * directLight.color * BRDF_Lambert( material.diffuseColor ) * vec3( 1.0, 0.55, 0.42 );
+        reflectedLight.directDiffuse += extra * directLight.color * BRDF_Lambert( material.diffuseColor ) * vec3( 0.55, 0.26, 0.18 );
       }
       #undef RE_Direct
       #define RE_Direct RE_Direct_Skin`);
@@ -109,7 +109,7 @@ export async function loadCharacter(id, roster, base = 'assets') {
     eyes: new THREE.MeshPhysicalMaterial({ map: eyes, roughness: 0.08, transparent: true, depthWrite: false, clearcoat: 1 }),
     brows: new THREE.MeshStandardMaterial({ map: brows, color: cfg.hairColor, transparent: true, depthWrite: false, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }),
     lashes: new THREE.MeshStandardMaterial({ map: lashes, color: '#120d0a', transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.8 }),
-    hair: new THREE.MeshPhysicalMaterial({ map: hair, color: cfg.hairColor, roughness: 0.42, side: THREE.DoubleSide, alphaTest: 0.42, alphaToCoverage: true, specularIntensity: 0.6 }),
+    hair: new THREE.MeshPhysicalMaterial({ map: hair, color: cfg.hairColor, roughness: 0.55, side: THREE.DoubleSide, alphaTest: 0.5, bumpMap: hair, bumpScale: 2.2, specularIntensity: 0.45 }),
     shoes: new THREE.MeshPhysicalMaterial({ map: shoes, roughness: 0.55, side: THREE.DoubleSide }),
     shirt: fabric(shirt, 60), bottom: fabric(bottom, 60), under: fabric(null, 0),
     bandL: new THREE.MeshPhysicalMaterial({ color: cfg.kit.band, roughness: 0.95, sheen: 0.8, sheenRoughness: 0.5 }),
@@ -121,7 +121,9 @@ export async function loadCharacter(id, roster, base = 'assets') {
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\n diffuseColor.rgb *= 1.35 * mix(0.35, 1.0, smoothstep(0.05, 0.85, diffuseColor.a));');
   };
-  const bones = {};
+  // second hair pass: the wispy ends, blended over the solid core
+  const wisps = mats.hair.clone(); Object.assign(wisps, { transparent: true, depthWrite: false, alphaTest: 0.02, onBeforeCompile: mats.hair.onBeforeCompile });
+  const bones = {}, extra = [];
   root.traverse((o) => {
     if (o.isBone) bones[o.name] = o;
     if (o.isMesh) {
@@ -131,7 +133,9 @@ export async function loadCharacter(id, roster, base = 'assets') {
       o.frustumCulled = false;
       if (o.name === 'lashes' || o.name === 'brows') o.renderOrder = 3;
       if (o.name === 'eyes') o.renderOrder = 2;
+      if (o.name === 'hair') extra.push(o);
     }
   });
+  for (const o of extra) { const w = o.clone(); w.name = 'wisps'; w.material = wisps; w.castShadow = false; w.renderOrder = 3; o.parent.add(w); if (o.isSkinnedMesh) w.bind(o.skeleton, o.bindMatrix); }
   return { id, cfg, root, bones, mats, cloth };
 }

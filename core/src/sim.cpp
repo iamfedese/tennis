@@ -547,6 +547,15 @@ void beginServe(MatchState& s) {
     holdBall(s);
     s.landingT = 0;
     for (Player& p : s.pl) setPhase(p, PlayerPhase::Free);
+    float to[2][2];
+    servePositions(s, to);
+    for (int i = 0; i < 2; ++i) {  // cut to the next serve; nobody wants to watch the walk back
+        Player& p = s.pl[i];
+        if (hypot2(p.p.x - to[i][0], p.p.z - to[i][1]) < 0.5f) continue;
+        p.p.x = to[i][0];
+        p.p.z = to[i][1];
+        p.vx = p.vz = 0;
+    }
 }
 
 void awardGame(MatchState& s, int w) {
@@ -899,12 +908,12 @@ void step(MatchState& s, const PlayerInput rawIn[2]) {
         bool there = true;
         for (int i = 0; i < 2; ++i)
             there &= hypot2(s.pl[i].p.x - pos[i][0], s.pl[i].p.z - pos[i][1]) < 0.12f;
-        if ((there && s.phaseT > 0.9f) || s.phaseT > 9.f) {
+        if ((there && s.phaseT > 0.7f) || s.phaseT > 9.f) {
             s.phase = PointPhase::Serve;
             s.phaseT = 0;
             setPhase(s.pl[s.score.server], PlayerPhase::ServeReady);
         }
-    } else if (s.phase == PointPhase::PointOver && s.phaseT > 3.0f) {
+    } else if (s.phase == PointPhase::PointOver && s.phaseT > 2.6f) {
         if (s.score.winner >= 0) {
             s.phase = PointPhase::MatchOver;
             s.phaseT = 0;

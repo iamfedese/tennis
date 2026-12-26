@@ -95,7 +95,7 @@ const TOSS = [
   K(0.52, 58, 90, -8, -8, 0.12, 0, [0.60, 1.40, -0.26], [0.35, 0.75, -0.40], [0.7, 0.3, 0.5], [0.0, 2.08, 0.32]),
   K(0.72, 56, 86, -12, -12, 0.18, 0, [0.48, 1.58, -0.16], [-0.08, 0.96, 0.14], [0.75, 0.1, 0.6], [-0.04, 2.08, 0.30]),
 ];
-const READY = K(0, 0, 0, 20, 0, 0.12, 0, [0.10, 1.00, 0.40], [-0.34, 0.62, 0.68], [0.45, 0.1, 0.4], null);
+const READY = K(0, 0, 0, 20, 0, 0.095, 0, [0.10, 1.00, 0.40], [-0.34, 0.62, 0.68], [0.45, 0.1, 0.4], null);
 const CARRY = K(0, 0, 0, 4, 0, 0.0, 0, [0.26, 0.84, 0.18], [0.05, -0.35, 0.92], [-0.9, 0.1, 0.0], [-0.26, 0.86, 0.10]);
 const PREP_SERVE = TOSS[0];
 const JOY = [K(0, 0, 10, -2, 0, 0.02, 0, [0.34, 1.90, 0.16], [0.1, 0.98, 0.1], [0, 0, 1], [-0.24, 1.42, 0.34]),
@@ -228,6 +228,7 @@ export class Animator {
     this.racketPos = V(); this.racketQ = Q(); this.leftHand = V(); this.root = V(); this.moodT = 0; this.hopY = 0; this.hipOff = V();
   }
 
+  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.w = 0; } this.lastV.set(0, 0, 0); this.lagV.set(0, 0, 0); }
   onHit() { this.strokeT = 0; }
   onOpponentHit() { this.split = 0; }
 
@@ -559,7 +560,7 @@ export class Animator {
       if (/forehand|Fh/.test(this.stroke)) return fin ? { Left: [0.20, 0.22, -12], Right: [-0.28, 0.02, -5] } : { Left: [0.14, 0.26, -28], Right: [-0.34, -0.16, -70] };
       return fin ? { Left: [0.28, 0.0, 12], Right: [-0.16, 0.26, 20] } : { Left: [0.32, -0.16, 70], Right: [-0.10, 0.30, 40] };
     }
-    if (this.mode === 'ready') return { Left: [0.30, 0.02, 14], Right: [-0.30, 0.02, -14] };
+    if (this.mode === 'ready') return { Left: [0.26, 0.02, 14], Right: [-0.26, 0.02, -14] };
     return { Left: [0.13, 0.02, 10], Right: [-0.13, -0.02, -10] };
   }
 }

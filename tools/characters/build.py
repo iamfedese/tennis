@@ -110,6 +110,35 @@ def nearest(src, dst):
     return np.array([kd.find(p)[1] for p in dst])
 
 
+def finish(p, t, weight, under, gap=.004):
+    """Press the garment: iron out simulation crumple, true up the hems, then lift it clear of what is below."""
+    p = p.copy(); n = len(p)
+    he = np.sort(np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]], 1)
+    e, cnt = np.unique(he, axis=0, return_counts=True)
+    b = e[cnt == 1]; rim = np.zeros(n, bool); rim[b] = True
+    inner = e[~(rim[e[:, 0]] & rim[e[:, 1]])]
+
+    def avg(x, ed, mask):
+        acc, c = np.zeros_like(x), np.zeros((n, 1))
+        for i, j in ((0, 1), (1, 0)): np.add.at(acc, ed[:, i], x[ed[:, j]]); np.add.at(c, ed[:, i], 1)
+        return np.where((c > 0) & mask[:, None], acc / np.maximum(c, 1), x)
+    kd = KDTree(int(rim.sum()))
+    for i in np.flatnonzero(rim): kd.insert(p[i], int(i))
+    kd.balance()
+    weight = np.maximum(weight, np.clip(1.5 - np.array([kd.find(q)[2] for q in p]) / .035, 0, 1))
+    for it in range(44):
+        lam = .55 if it % 2 == 0 else -.57
+        if it < 36: p += (avg(p, b, rim) - p) * (.5 if it % 2 == 0 else -.3)
+        p += (avg(p, inner, ~rim) - p) * lam * weight[:, None]
+    for tr in under:
+        for i in range(n):
+            q, nn, _, d = tr.find_nearest(Vector(p[i]), .05)
+            if q is None: continue
+            h = (Vector(p[i]) - q).dot(nn)
+            if h < gap: p[i] += np.array(nn) * (gap - h)
+    return p
+
+
 def cut_from_body(pos, faces, lo, hi, keep):
     """Clean, level hems: slice the body between two heights."""
     ob = new_object('cut', pos, faces[keep[faces].all(1)])
@@ -242,7 +271,7 @@ def build(H, pid, cfg, out):
         f = np.clip((top - .05 - dp[:, 1]) / (length - .05), 0, 1)
         side = np.clip(dp[:, 0] / .12, -1, 1)
         W = np.zeros((len(dp), nb))
-        leg = .62 * f ** .8
+        leg = .84 * f ** .7
         W[:, bi['LeftUpLeg']] = leg * (.5 + .5 * side); W[:, bi['RightUpLeg']] = leg * (.5 - .5 * side)
         W[:, bi['Hips']] = 1 - leg
         parts['bottom'] = (dp, df, W)
@@ -268,6 +297,9 @@ def build(H, pid, cfg, out):
     near = nearest(src, sp2)
     pin = np.clip((sp2[:, 1] - (collar - .085)) / .06, 0, 1)
     dp, df = drape(new_object('shirt', sp2, sf2), [body, new_object('bottomc', *parts['bottom'][:2])], pin, frames=34, bend=.35, mass=.16, shrink=-.02)
+    tree = lambda P, T: BVHTree.FromPolygons(P.tolist(), T.tolist())
+    low = np.clip((dp[:, 1].min() + .26 - dp[:, 1]) / .16, 0, 1)
+    dp = finish(dp, df, (.25 if male else .8) + (.75 if male else .2) * low, [tree(wpos, wf), tree(*parts['bottom'][:2])])
     parts['shirt'] = (dp, df, smooth_weights(TW[near], df, 3))
     hem = np.percentile(dp[:, 1], 1)
     # trousers end just under the shirt: two loose layers in the same place would only fight
