@@ -414,7 +414,7 @@ def build(H, pid, cfg, out):
     # --- live cloth: particles, the skin each one covers, links, and the smooth mesh drawn from them
     pack = Pack(); anchorW = WB
     from scipy.spatial import cKDTree
-    shirt_p = parts['shirt'][0]; below = None
+    parts['shirt'] = darn(*parts['shirt']); shirt_p = parts['shirt'][0]; below = None
     for name in ('bottom', 'shirt'):
         p, t, W = parts[name]; n = len(p)
         sq, sN, sWt, dist = np.zeros((n, 3)), np.zeros((n, 3)), np.zeros((n, nb)), np.zeros(n)
@@ -424,7 +424,7 @@ def build(H, pid, cfg, out):
             sq[i] = q; sN[i] = ST.unit(b @ wn[tri]); sWt[i] = b @ WB[tri]; dist[i] = (p[i] - q) @ sN[i]
         f = np.clip((waist - .02 - p[:, 1]) / (waist - .02 - p[:, 1].min()), 0, 1); arms = np.clip(W[:, arm].sum(1), 0, 1)
         if name == 'shirt': # hang close over shoulders and arms, and lie outside whatever is worn below
-            near = dist > .010; k = np.where(near, .010 + (dist - .010) * (.45 + .4 * np.clip((collar - .22 - p[:, 1]) / .2, 0, 1) * (1 - arms)), dist); p = p + sN * (k - dist)[:, None]; dist = k
+            lim = .010 - .004 * arms; near = dist > lim; k = np.where(near, lim + (dist - lim) * (.45 - .25 * arms + .4 * np.clip((collar - .22 - p[:, 1]) / .2, 0, 1) * (1 - arms)), dist); p = p + sN * (k - dist)[:, None]; dist = k
             under_ = np.array([max((below[1][j] for j in q), default=0) for q in below[0].query_ball_point(sq, .032)]) * (1 - arms)
             e_ = links(t)[0]
             for _ in range(6): a_, c_ = under_.copy(), np.ones(n); np.add.at(a_, e_[:, 0], under_[e_[:, 1]]); np.add.at(a_, e_[:, 1], under_[e_[:, 0]]); np.add.at(c_, e_[:, 0], 1); np.add.at(c_, e_[:, 1], 1); under_ = np.maximum(a_ / c_, under_ * .8)
@@ -472,6 +472,18 @@ def build(H, pid, cfg, out):
     g.save(f'{kd}/{pid}.glb'); pack.head['headBone'] = hb0.round(5).tolist(); pack.save(f'{kd}/{pid}.bin')
     kit.paint_skin(f'{kd}/{pid}', cfg, H.root, BUV, wpos[F], wn[F], hd, eye, male)
     print(pid, 'done', [os.path.getsize(f'{kd}/{pid}{e}') // 1024 for e in ('.glb', '.bin', '_skin.webp', '_skin_d.webp')], 'KB', flush=True)
+
+
+def darn(p, t, W):
+    """Closes small holes in a garment (everything but neck, sleeves and hem)."""
+    d = {(a, b) for f in t.tolist() for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0]))}; nxt = {b: a for a, b in d if (b, a) not in d}; new, done = [], set()
+    for s in list(nxt):
+        if s in done: continue
+        ring = [s]; done.add(s)
+        while nxt.get(ring[-1]) is not None and nxt[ring[-1]] not in done: ring.append(nxt[ring[-1]]); done.add(ring[-1])
+        q = p[ring]; size = np.linalg.norm(q - np.roll(q, 1, 0), axis=1).sum(); print('   rim', len(ring), round(size, 3), 'closed' if size < .2 else '')
+        if size < .2 and len(ring) > 2: c = len(p); p = np.r_[p, [q.mean(0)]]; W = np.r_[W, [W[ring].mean(0)]]; new += [[ring[i], ring[(i + 1) % len(ring)], c] for i in range(len(ring))]
+    return p, np.r_[t, np.array(new, t.dtype).reshape(-1, 3)], W
 
 
 def links(t):
