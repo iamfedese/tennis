@@ -3,7 +3,6 @@ stitches follow the garment and never a texture island. Colour goes to *.webp; *
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import mesh as M
-from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
 
 def rgb(h): return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
@@ -35,14 +34,22 @@ def unwrap(name, p, t, n, armw, bones, bi, male):
         if len(q) < 6: a[i], b[i], zc[i] = (a[i - 1], b[i - 1], zc[i - 1]) if i else (.15, .1, 0); continue
         a[i], b[i] = np.abs(q[:, 0]).max(), max((q[:, 2].max() - q[:, 2].min()) / 2, .02); zc[i] = (q[:, 2].max() + q[:, 2].min()) / 2
     A, B, Z = (np.interp(y, bins, v) for v in (a, b, zc)); quarter = np.pi / 4 * (A + B)
-    s = np.arctan2(np.abs(p[:, 0]) / A, np.abs(p[:, 2] - Z) / B) / (np.pi / 2) * quarter
-    if name == 'shirt': w = M_smooth(armw, t, len(p)); s = s * (1 - w) + (np.abs(p[:, 0]) + (quarter - A) * .7) * w
-    elif male:
+    # one continuous angle around the body, seen from the front and from the back: each triangle takes a side as a whole and runs past the seam if it must, so nothing folds over
+    wide = M_smooth(armw, t, len(p)) if name == 'shirt' else 0; mid = Z
+    if name != 'shirt' and male:
         hip, knee = bones[bi['LeftUpLeg']]['head'], bones[bi['LeftLeg']]['head']; k = np.clip((hip[1] - y) / (hip[1] - knee[1]), 0, 1); cx = hip[0] + (knee[0] - hip[0]) * k; cz = hip[2] + (knee[2] - hip[2]) * k
-        x = np.abs(p[:, 0]) - cx; r = np.hypot(x, p[:, 2] - cz); leg = .16 + np.arctan2(x, np.abs(p[:, 2] - cz)) * r; w = ss(hip[1] - .02, hip[1] - .11, y); s = s * (1 - w) + leg * w
-    s = s * np.sign(p[:, 0]); back = n[t].sum(1)[:, 2] < 0
-    lim = np.abs(s).max() + .012; h0, h1 = y.min() - .012, y.max() + .012
-    u = (s[t] + lim) / (2 * lim) * .5 + back[:, None] * .5; v = 1 - (y[t] - h0) / (h1 - h0)
+        x = np.abs(p[:, 0]) - cx; r = np.hypot(x, p[:, 2] - cz); w = ss(hip[1] - .02, hip[1] - .11, y); rb = np.array([np.median(q) if len(q := r[(np.abs(y - h) < .02)]) else .1 for h in bins]); R = np.interp(y, bins, rb); off = np.pi / 2 * R[y < hip[1] - .08].max() + .035; mid = Z * (1 - w) + cz * w
+    def around(sg):
+        s = np.arctan2(np.abs(p[:, 0]) / A, sg * (p[:, 2] - Z) / B) / (np.pi / 2) * quarter
+        if name == 'shirt': return s * (1 - wide) + (np.abs(p[:, 0]) + quarter - A + .02) * wide
+        return s * (1 - w) + (off + np.arctan2(x, sg * (p[:, 2] - cz)) * R) * w if male else s
+    sF, sB = around(1), around(-1); flip = np.sign(p[:, 0]); s = np.where(p[:, 2] < mid, sB, sF) * flip
+    back = (p[:, 2] - mid)[t].mean(1) < 0
+    if name == 'shirt': back = np.where(wide[t].mean(1) > .4, n[t].sum(1)[:, 2] < 0, back)
+    side = np.where(p[t][..., 0].mean(1) < 0, -1., 1.)[:, None]; same = np.where(flip[t] == 0, 1, flip[t]) == side   # corners just over the middle keep their own sign
+    c = np.where(back[:, None], sB[t], sF[t]) * np.where(same, side, -side)
+    lim = np.abs(c).max() + .008; h0, h1 = y.min() - .012, y.max() + .012
+    u = (c + lim) / (2 * lim) * .5 + back[:, None] * .5; v = 1 - (y[t] - h0) / (h1 - h0)
     # tailor's measures for every point: along the cloth from the middle, share of the way to the side seam, distance to neck/waist, hem and sleeve edge, sleeve or not
     from scipy.spatial import cKDTree
     e = np.sort(np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]], 1); e, c = np.unique(e, axis=0, return_counts=True); rim = np.unique(e[c == 1]); D = np.full((len(p), 3), 9.); q = p[rim]; aw = armw[rim]
@@ -117,13 +124,14 @@ def paint(name, base, cfg, U, Pc, Nc, size, g, Tc):
     else:
         c = np.ones(x.shape + (3,), np.float32) * rgb(k['bottom']); C = rgb(k['bottomTrim']); lo, hi = y[ok].min() + .004, y[ok].max() - .004; rough[:] = .62
         if male:
-            hip = bones[bi['LeftUpLeg']]['head']; out = np.where(y > hip[1] - .06, 1 - frac, 9.); smax = np.array([ax[i][ok[i]].max() if ok[i].any() else .3 for i in range(len(ax))])[:, None]; smax = gaussian_filter1d(maximum_filter1d(smax, 15, axis=0), 34, axis=0, mode='nearest'); dside = np.maximum(smax - ax, 0)
-            w = .012 + .026 * np.clip((hi - y) / (hi - lo), 0, 1); mix(c, C, edge(w - dside)); mix(c, C, line(dside - w - .007, .002)); stitch(dside - .0025, y, False); stitch(dhem - .024, x)
+            hip = bones[bi['LeftUpLeg']]['head']; out = np.where(y > hip[1] - .06, 1 - frac, 9.); smax = np.array([ax[i][ok[i]].max() if ok[i].any() else 0 for i in range(len(ax))])[:, None]
+            rim = ok & (ax > smax - .003); zs = np.polyfit(y[rim], P3[..., 2][rim], 1); side_ = np.abs(P3[..., 2] - np.polyval(zs, y)); leg = np.abs(hip[0]); dside = np.where(np.abs(P3[..., 0]) > leg, side_, 9.) # a straight seam down the outside of the leg
+            w = .013 + .015 * np.clip((hi - y) / (hi - lo), 0, 1); mix(c, C, edge(w - dside)); mix(c, C, line(dside - w - .007, .002)); stitch(dside - .0025, y, False); stitch(dhem - .024, x)
             q = dside - .028 - (hip[1] + .055 - y) * .30; pocket = (np.abs(y - hip[1] + .01) < .070) & ~back; h = h - line(np.where(pocket, q, 9.), .003) * .0014; mix(c, c * .55, line(np.where(pocket, q - .001, 9.), .0014) * .7); stitch(np.where(pocket, q - .006, 9.), y, False)
             stitch(np.where((y < hip[1] + .06) & (y > hip[1] - .06), x, 9.), y, False)
         else: mix(c, C, line(dhem - .020, .011)); stitch(dhem - .006, x, False)
         wb = edge(.032 - dneck); h = h + wb * (.0006 + .0005 * np.sin(y * 2 * np.pi / .0055)); mix(c, C if not male else c * .92, wb)
-        mark = sun(P, hip[0] * 1.35 if male else .10, lo + .075 if male else lo + .06, .012, ~back); mix(c, C, mark); h = h + mark * .0005
+        mark = sun(P3 if male else P, hip[0] * 1.25 if male else .10, lo + .075 if male else lo + .06, .012, ~back); mix(c, C, mark); h = h + mark * .0005
     r = np.random.default_rng(seed); c *= (1 + (r.random(x.shape) - .5) * .05 + M.noise3(P, 60, 2, 2) * .02)[..., None]
     nm = M.relief(h.astype(np.float32), P, ok); c = grown(c, ok); save(f'{base}_{name}.webp', c); save(f'{base}_{name}_d.webp', np.dstack([nm, rough]), 94)
 

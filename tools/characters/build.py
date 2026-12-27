@@ -347,6 +347,10 @@ def build(H, pid, cfg, out):
     for _ in range(3):
         bad = ~cov[wf].all(1)
         cov = cov.copy(); cov[np.unique(wf[bad])] = False
+    # and the armpit: when the arm hangs it squeezes the sleeve and the skin would show through, so drop it well inside the sleeve
+    for s_ in ('Left', 'Right'):
+        a_, b_ = bones[bi[s_ + 'Arm']]['head'], bones[bi[s_ + 'ForeArm']]['head']; ad = (b_ - a_) / np.linalg.norm(b_ - a_); sp, st, sW = parts['shirt']; sg = np.sign(a_[0]); on = (sW[:, arm].sum(1) > .6) & (np.sign(sp[:, 0]) == sg)
+        end = ((sp[on] - a_) @ ad).max(); r_ = wpos - a_; al = r_ @ ad; cov |= (np.sign(wpos[:, 0]) == sg) & (al > -.09) & (al < end - .045) & (r_[:, 1] - al * ad[1] < -.012) & (r_[:, 1] > -.20) & (np.linalg.norm(r_ - al[:, None] * ad, axis=1) < .16)
     shoe = H.proxy('clothes-shoes05', P)
     hidden_mh = np.zeros(len(P), bool); hidden_mh[wu[cov]] = True
     for a, b in shoe['meta'].get('deleteVerts', []): hidden_mh[a:b + 1] = True
@@ -510,7 +514,7 @@ class Pack:
     def save(self, path):
         js = json.dumps(self.head, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
         with open(path, 'wb') as f: f.write(len(js).to_bytes(4, 'little') + js + self.blob)
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); from squeeze import squeeze; squeeze(path)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); from squeeze import squeeze; squeeze(path); squeeze(path[:-4] + '.glb')
 
 
 if __name__ == '__main__':

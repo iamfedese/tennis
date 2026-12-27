@@ -12,9 +12,12 @@ export function read(buf, base, [t, off, n, lo, k]) { // see tools/squeeze.py
   if (k === undefined) return new TYPE[t](buf, base + off, n);
   const q = new Uint16Array(buf, base + off, n), a = new TYPE[t](n); for (let i = 0; i < n; i++) a[i] = lo + q[i] * k; return a;
 }
+export async function load(url) { // a file that may be gzipped
+  const r = await fetch(url); if (!r.ok) throw new Error(`${url} is missing`); const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2);
+  return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b;
+}
 export async function unpack(url) {
-  let r = await fetch(url), b = await r.arrayBuffer(); const h = new Uint8Array(b, 0, 2); if (h[0] === 0x1f && h[1] === 0x8b) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  const n = new DataView(b).getUint32(0, true); return { buf: b, base: 4 + n, head: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) };
+  const b = await load(url), n = new DataView(b).getUint32(0, true); return { buf: b, base: 4 + n, head: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) };
 }
 function put(a) { const p = C.cl_alloc(a.byteLength); new Uint8Array(mem.buffer, p, a.byteLength).set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); return p; }
 const m = new THREE.Matrix4();

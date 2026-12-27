@@ -6,6 +6,7 @@ import numpy as np
 def squeeze(path):
     b = open(path, 'rb').read()
     if b[:2] == b'\x1f\x8b': return
+    if b[:4] == b'glTF': open(path, 'wb').write(gzip.compress(b, 9, mtime=0)); return
     n = int.from_bytes(b[:4], 'little'); head = json.loads(b[4:4 + n]); src = memoryview(b)[4 + n:]; out = bytearray()
     exact = ('edgeData', 'rest', 'roam', 'gap') # the cloth solver needs these to the last digit
     def one(d, key=''):

@@ -249,7 +249,7 @@ export class Animator {
     for (const s of ['Left', 'Right']) this.foot[s] = { pos: V(), yaw: 0, from: V(), fromYaw: 0, t: 1, dur: 0.2, lock: V(), w: 0, locked: false, lift: 0, init: false };
     this.phase = 0; this.turn = 0; this.loco = 0; this.time = Math.random() * 10; this.strokeT = 9; this.stroke = null; this.C = V();
     this.pose = new Pose().key(READY, this.C, this.scale, 1); this.target = new Pose(); this.from = new Pose(); this.blend = 1;
-    this.mode = ''; this.vel = V(); this.lastV = V(); this.lag = V(); this.lagV = V(); this.split = 9; this.armW = 1; this.look = V(0, 1.2, 8); this.dive = 0;
+    this.mode = ''; this.vel = V(); this.lastV = V(); this.lag = V(); this.lagV = V(); this.split = 9; this.armW = 1; this.on = 0; this.reachW = 0; this.dt = 0; this.look = V(0, 1.2, 8); this.dive = 0;
     this.racketPos = V(); this.racketQ = Q(); this.leftHand = V(); this.root = V(); this.moodT = 0; this.hopY = 0; this.hipOff = V();
   }
 
@@ -316,7 +316,7 @@ export class Animator {
     this.shift ??= V(); this.reachC ??= V(9, 9, 9);
     if (!this.stroke || (mode !== 'stroke' && mode !== 'swing')) { this.reachW = 0; this.reachC.set(9, 9, 9); return; }
     const serve = this.stroke === 'serve';
-    this.reachW = smooth(serve ? -0.2 : -0.36, -0.015, t) * (1 - smooth(0.05, serve ? 0.3 : 0.5, t));
+    const w = smooth(serve ? -0.2 : -0.36, -0.015, t) * (1 - smooth(0.05, serve ? 0.3 : 0.5, t)); this.reachW = Math.min(w, this.reachW + this.dt * 9); // a late lunge still starts from where the body is
     if (this.reachC.distanceTo(this.C) < 0.004 && this.reachS === this.stroke) return;
     this.reachC.copy(this.C); this.reachS = this.stroke;
     const { W, P } = this, S = STROKES[this.stroke], p = sampleKeys(S.keys, 0, this.C, this.scale, S.two, this.probe ??= new Pose());
@@ -341,7 +341,7 @@ export class Animator {
   // s: player snapshot (see main.js), ball: world position
   update(dt, s, ball) {
     const { W, P, scale } = this;
-    dt = Math.min(dt, 0.05);
+    dt = this.dt = Math.min(dt, 0.05);
     this.time += dt; this.strokeT += dt; this.split += dt;
     const base = s.side > 0 ? Math.PI : 0;
     this.root.set(s.x, 0, s.z);
@@ -399,6 +399,7 @@ export class Animator {
     const p = this.pose;
     const strokeOn = mode === 'stroke' || mode === 'toss' || mode === 'swing' || mode === 'serveReady';
     this.reach(mode);
+    this.on = strokeOn ? Math.min(1, this.on + dt / clamp(-this.strokeT * 0.7, 0.07, 0.16)) : Math.max(0, this.on - dt / 0.18); const inSwing = smooth(0, 1, this.on);
     const rw = strokeOn ? this.reachW : 0, SH = this.shift;
 
     // ---- locomotion -------------------------------------------------------------------
@@ -446,10 +447,10 @@ export class Animator {
     for (const [k, n] of this.names.entries()) { const A = this.acc[k]; W[n].set(A[0], A[1], A[2], A[3]).normalize(); if (this.align[n]) W[n].multiply(this.align[n]); W[n].premultiply(turnQ); }
     if (!mix.length) for (const n of this.names) W[n].identity();
     const hipsM = W.Hips.clone();
-    W.Hips.copy(hipsA).slerp(hipsM, L * (strokeOn ? 0.55 : 0.9)).premultiply(leanQ);
-    const chestA = eul(-p.cy * D2R - (strokeOn ? 0 : -this.turn * 0.45), p.ln, p.sd);
+    W.Hips.copy(hipsA).slerp(hipsM, L * (0.9 - 0.35 * inSwing)).premultiply(leanQ);
+    const chestA = eul(-p.cy * D2R + this.turn * 0.45 * (1 - inSwing), p.ln, p.sd);
     const chestM = W.Spine2.clone();
-    const chest = chestA.slerp(chestM, L * (strokeOn ? 0.08 : 0.55)).premultiply(leanQ);
+    const chest = chestA.slerp(chestM, L * (0.55 - 0.47 * inSwing)).premultiply(leanQ);
     SPINE.forEach((n, i) => W[n].copy(W.Hips).slerp(chest, [0.3, 0.68, 1][i]));
 
     // hip position

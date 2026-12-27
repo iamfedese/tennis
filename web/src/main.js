@@ -68,7 +68,7 @@ if (touch) {
 }
 
 // ---- match ----------------------------------------------------------------------------------
-function setVenue(key) { if (world?.key === key) return; world?.dispose(); world = new World(renderer, scene, key, arena, hi); post.look(VENUES[key]); resize(); }
+function setVenue(key) { if (world?.key === key) return; world?.dispose(); world = new World(renderer, scene, key, arena, hi); if (lite) world.lite(); post.look(VENUES[key]); resize(); }
 function place(ids) { players.forEach((c) => scene.remove(c.root)); rackets.forEach((r) => r.removeFromParent()); players = ids.map((i) => chars[i]); anims = players.map((c) => new Animator(c, motion)); rackets = players.map((c) => { const r = makeRacket(c.cfg.kit.racket); c.root.add(r); scene.add(c.root); return r; }); }
 function startMatch(o) {
   cfg = o; setVenue(o.venue); place([o.p0, o.p1]); human = o.mode === 'cpu' ? [1, 0] : o.mode === 'two' ? [1, 1] : [0, 0];
@@ -181,11 +181,11 @@ $('#play').onclick = () => { startAudio(); startMatch({ mode: $('#mode').value, 
 $('#again').onclick = () => { if (mode === 'over') startMatch({ ...cfg, seed: undefined }); else setPause(false); $('#again').blur(); }; $('#quit').onclick = () => { paused = false; menu(); }; $('#pause').onclick = () => setPause(true);
 $('#mode').onchange = keysHelp; function keysHelp() { $('#keys').innerHTML = touch ? 'Left stick moves and aims. Hold a shot button early to charge; let the stick choose the corner. Tap to toss, tap again to serve.' : $('#mode').value === 'two' ? 'Near player: <b>WASD</b>, <b>F</b> topspin, <b>G</b> slice, <b>H</b> lob. Far player: <b>arrows</b>, <b>,</b> <b>.</b> <b>/</b>. Two gamepads also work.' : '<b>WASD</b> or arrows move and aim. <b>J</b> topspin, <b>K</b> slice, <b>L</b> lob. Hold early to charge. Press once to toss, again to serve. Gamepads work too.'; }
 
-if (Q.has('t')) window.dbg = { get players() { return players; }, get anims() { return anims; }, get cur() { return cur; }, get world() { return world; }, scene, camera, renderer, get snap() { return snap; } };
+if (Q.has('t')) window.dbg = { advance: (d) => advance(d), get replay() { return replay; }, get mode() { return mode; }, get players() { return players; }, get anims() { return anims; }, get cur() { return cur; }, get world() { return world; }, scene, camera, renderer, get snap() { return snap; } };
 function aimCam() { if (!Q.has('cam')) return; const [i, ...c] = Q.get('cam').split(',').map(Number), s = i < 0 ? V() : V(snap[i].x, 0, snap[i].z); camera.position.set(s.x + c[0], c[1], s.z + c[2]); camera.lookAt(s.x + (c[5] ?? 0), c[3], s.z + (c[6] ?? 0)); camera.fov = c[4]; camera.updateProjectionMatrix(); }
 
 // ---- frame ----------------------------------------------------------------------------------
-let lastT = 0, slow = 0, good = 0;
+let lastT = 0, slow = 0, good = 0, lite = false;
 function advance(dt) {
   time += dt;
   if (mode === 'menu') { menuFrame(dt); cheerT = 0.12; }
@@ -210,7 +210,7 @@ function hudFrame(dt) {
 function frame(ms) {
   requestAnimationFrame(frame); const dt = Math.min(0.05, (ms - lastT) / 1000 || 0.016); lastT = ms; advance(dt); post.render(time);
   if (document.hidden || Q.has('q')) return; if (dt > 0.024) { slow++; good = 0; } else if (++good > 60) slow = Math.max(0, slow - 1), good = 0; // step quality down until it runs smoothly
-  if (slow > 45) { slow = 0; if (pr > 1) { pr = Math.max(1, pr * 0.75); resize(); } else if (post.ao.enabled) post.ao.enabled = false; else if (pr > 0.65) { pr *= 0.85; resize(); } }
+  if (slow > 45) { slow = 0; if (pr > 1) { pr = Math.max(1, pr * 0.75); resize(); } else if (!lite) { lite = true; world.lite(); } else if (post.ao.enabled) post.ao.enabled = false; else if (pr > 0.65) { pr *= 0.85; resize(); } }
 }
 
 (async () => {
