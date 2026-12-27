@@ -37,7 +37,7 @@ class Glb:
                                 inverseBindMatrices=self.acc(ibm.reshape(-1, 16), 'MAT4', 5126))]
         self.skin = 0
 
-    def mesh(self, name, pos, nor, uv, index, joints=None, weights=None, color=None):
+    def mesh(self, name, pos, nor, uv, index, joints=None, weights=None, color=None, morphs=None):
         a = dict(POSITION=self.acc(pos.astype(np.float32), 'VEC3', 5126, 34962, minmax=True),
                  NORMAL=self.acc(np.c_[np.clip(np.round(nor * 127), -127, 127), np.zeros(len(nor))].astype(np.int8)[:, :4], 'VEC3', 5120, 34962, True),
                  TEXCOORD_0=self.acc(uv.astype(np.float32), 'VEC2', 5126, 34962))
@@ -54,6 +54,9 @@ class Glb:
         idx = self.acc(index.reshape(-1).astype(np.uint32 if big else np.uint16), 'SCALAR', 5125 if big else 5123, 34963)
         self.j['materials'].append(dict(name=name))
         self.j['meshes'].append(dict(name=name, primitives=[dict(attributes=a, indices=idx, material=len(self.j['materials']) - 1)]))
+        if morphs:
+            m = self.j['meshes'][-1]; m['weights'] = [0] * len(morphs); m['extras'] = dict(targetNames=list(morphs))
+            m['primitives'][0]['targets'] = [dict(POSITION=self.acc(d.astype(np.float32), 'VEC3', 5126, 34962, minmax=True)) for d in morphs.values()]
         n = dict(name=name, mesh=len(self.j['meshes']) - 1)
         if joints is not None: n['skin'] = self.skin
         self.j['nodes'].append(n)

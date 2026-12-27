@@ -1,141 +1,124 @@
-// Loads an athlete (skinned body, kit, hair, shoes) and builds the materials.
+// Loads an athlete: smooth skinned body with facial expressions, strand hair, and clothes simulated live.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Garments, loadCloth } from './cloth.js';
+import { Hair } from './hair.js';
 
-const texLoader = new THREE.TextureLoader();
-const cache = new Map();
-function tex(url, srgb = true) {
-  if (!cache.has(url)) {
-    cache.set(url, texLoader.loadAsync(url).then((t) => {
-      t.flipY = false;
-      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = 8;
-      return t;
-    }));
-  }
+const texLoader = new THREE.TextureLoader(), cache = new Map();
+export function tex(url, srgb = true) {
+  if (!cache.has(url)) cache.set(url, texLoader.loadAsync(url).then((t) => { t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; return t; }));
   return cache.get(url);
 }
 
-// Tileable normal maps made on the fly: knitted jersey and skin pores.
-function normalFrom(size, height, strength) {
-  const h = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = height(x / size, y / size, x, y);
-  const px = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const at = (a, b) => h[((b + size) % size) * size + ((a + size) % size)];
-    const dx = (at(x - 1, y) - at(x + 1, y)) * strength, dy = (at(x, y - 1) - at(x, y + 1)) * strength;
-    const l = Math.hypot(dx, dy, 1), i = (y * size + x) * 4;
-    px[i] = (dx / l * 0.5 + 0.5) * 255; px[i + 1] = (dy / l * 0.5 + 0.5) * 255; px[i + 2] = (1 / l * 0.5 + 0.5) * 255; px[i + 3] = 255;
-  }
-  const t = new THREE.DataTexture(px, size, size);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
-  return t;
-}
-let knit, pores;
-function detailMaps() {
-  if (knit) return;
-  knit = normalFrom(64, (u, v) => Math.abs(Math.sin((u * 4 + Math.abs(((v * 4) % 1) - 0.5)) * Math.PI)) + 0.3 * Math.sin(v * 8 * Math.PI), 1.1);
-  const n = 128, cells = Array.from({ length: 420 }, () => [Math.random(), Math.random(), 0.6 + Math.random()]);
-  pores = normalFrom(n, (u, v) => {
-    let m = 0;
-    for (const [a, b, s] of cells) {
-      const dx = Math.abs(u - a), dy = Math.abs(v - b);
-      const d = Math.hypot(Math.min(dx, 1 - dx), Math.min(dy, 1 - dy)) * n / (1.6 * s);
-      if (d < 1) m = Math.max(m, 1 - d);
-    }
-    return -m;
-  }, 1.2);
+// A tiny tileable knit, for when the camera is close enough to see the yarn.
+let knit;
+function makeKnit() {
+  if (knit) return; const n = 64, h = new Float32Array(n * n), px = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n, v = y / n; h[y * n + x] = Math.abs(Math.sin((u * 4 + Math.abs(((v * 4) % 1) - 0.5)) * Math.PI)) + 0.3 * Math.sin(v * 8 * Math.PI); }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const at = (a, b) => h[((b + n) % n) * n + ((a + n) % n)], i = (y * n + x) * 4; px[i] = Math.min(255, Math.max(0, (at(x - 1, y) - at(x + 1, y)) * 90 + 128)); px[i + 1] = Math.min(255, Math.max(0, (at(x, y - 1) - at(x, y + 1)) * 90 + 128)); px[i + 2] = h[y * n + x] * 180; px[i + 3] = 255; }
+  knit = new THREE.DataTexture(px, n, n); knit.wrapS = knit.wrapT = THREE.RepeatWrapping; knit.magFilter = THREE.LinearFilter; knit.minFilter = THREE.LinearMipmapLinearFilter; knit.generateMipmaps = true; knit.anisotropy = 16; knit.needsUpdate = true;
 }
 
-// Cloth keeps moving after the body stops. uLag is the garment's inertia in body space; the baked
-// vertex colour says how loose each spot is.
-function clothPhysics(mat, uniforms) {
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = 'attribute vec4 color;\nuniform vec3 uLag; uniform float uTime, uFlap;\n' + sh.vertexShader.replace('#include <skinning_vertex>', `
-      #include <skinning_vertex>
-      {
-        float loose = color.r;
-        float ph = position.x * 23.0 + position.y * 17.0 + position.z * 19.0;
-        vec3 lag = uLag * loose;
-        lag *= 0.75 + 0.35 * sin(uTime * 13.0 + ph * 0.6);
-        float ripple = sin(uTime * 21.0 + ph * 1.7) * uFlap * loose;
-        transformed += lag + objectNormal * (ripple * 0.010 + length(lag) * 0.18);
-      }`);
+// Our relief maps hold slope in red/green and roughness in blue.
+const RELIEF = (extra = '') => THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+  `vec3 mapN = vec3( texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0, 0.0 ); ${extra} mapN.z = sqrt( max( 0.05, 1.0 - dot( mapN.xy, mapN.xy ) ) );`);
+const ROUGH = 'float roughnessFactor = texture2D( normalMap, vNormalMapUv ).b;';
+
+function fabric(map, d, U, color, knitRep) {
+  const m = new THREE.MeshPhysicalMaterial({ map, color, normalMap: d, roughness: 1, side: THREE.DoubleSide, sheen: 0.30, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.55, 0.55, 0.58), specularIntensity: 0.5 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { tKnit: { value: knit }, uSweat: U.sweat, uKnit: { value: new THREE.Vector2(...knitRep) } });
+    sh.vertexShader = 'attribute vec2 shade; varying vec2 vShade;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = shade;');
+    sh.fragmentShader = 'uniform sampler2D tKnit; uniform vec2 uKnit; uniform float uSweat; varying vec2 vShade; float gWet;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        gWet = smoothstep( 1.05 - uSweat, 1.35 - uSweat, vShade.y + ( texture2D( tKnit, vMapUv * vec2( 1.7, 0.9 ) ).b - 0.5 ) * 0.25 ) * step( 0.01, uSweat );
+        diffuseColor.rgb *= mix( 1.0, 0.62, gWet ) * ( 0.94 + 0.12 * texture2D( tKnit, vMapUv * uKnit ).b );`)
+      .replace('#include <roughnessmap_fragment>', ROUGH + ' roughnessFactor = mix( roughnessFactor, 0.48, gWet );')
+      .replace('#include <normal_fragment_maps>', RELIEF('mapN.xy += ( texture2D( tKnit, vMapUv * uKnit ).xy - 0.5 ) * 0.42 * ( 1.0 - 0.6 * gWet );'))
+      .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
+        void RE_Cloth( const in IncidentLight L, const in vec3 P, const in vec3 N, const in vec3 Vw, const in vec3 Nc, const in PhysicalMaterial M, inout ReflectedLight R ) {
+          RE_Direct_Physical( L, P, N, Vw, Nc, M, R );
+          float nl = dot( N, L.direction ); R.directDiffuse += L.color * BRDF_Lambert( M.diffuseColor ) * ( max( ( nl + 0.18 ) / 1.18, 0.0 ) - max( nl, 0.0 ) + max( -nl, 0.0 ) * 0.16 ); // light through thin cloth
+        }
+        #undef RE_Direct
+        #define RE_Direct RE_Cloth`)
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vShade.x; reflectedLight.indirectSpecular *= vShade.x * vShade.x;');
   };
+  m.customProgramCacheKey = () => 'fabric'; return m;
 }
 
-// Light bleeds through skin: soften and redden the shadow edge.
-function skinShading(mat) {
-  mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', `
-      #include <lights_physical_pars_fragment>
-      void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
-        RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
-        float nl = dot( geometryNormal, directLight.direction );
-        vec3 wrap = clamp( ( vec3( nl ) + vec3( 0.42, 0.16, 0.10 ) ) / ( 1.0 + vec3( 0.42, 0.16, 0.10 ) ), 0.0, 1.0 );
-        vec3 extra = max( wrap - vec3( clamp( nl, 0.0, 1.0 ) ), 0.0 );
-        reflectedLight.directDiffuse += extra * directLight.color * BRDF_Lambert( material.diffuseColor ) * vec3( 0.55, 0.26, 0.18 );
-      }
-      #undef RE_Direct
-      #define RE_Direct RE_Direct_Skin`);
+// Skin: light scatters red further than blue, oil gives a second tighter highlight, sweat adds beads.
+function skinMat(map, d, U) {
+  const m = new THREE.MeshPhysicalMaterial({ map, normalMap: d, roughness: 1, specularIntensity: 0.72, ior: 1.42 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uSweat: U.sweat });
+    sh.vertexShader = 'attribute vec4 color; varying float vSky; varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSky = color.r; vRest = position;');
+    sh.fragmentShader = 'uniform float uSweat; varying float vSky; varying vec3 vRest; vec3 gSoft;\n' + `
+      float h31( vec3 p ) { p = fract( p * 0.1031 ); p += dot( p, p.zyx + 31.32 ); return fract( ( p.x + p.y ) * p.z ); }
+      vec2 beads( vec3 p ) { vec3 i = floor( p ), f = fract( p ) - 0.5; float r = h31( i ); vec3 o = ( vec3( r, fract( r * 7.3 ), fract( r * 13.7 ) ) - 0.5 ) * 0.5; float d = length( f - o ); float s = smoothstep( 0.24 * r, 0.10 * r, d ) * step( 0.55, r ); return vec2( s, ( f.x - o.x ) ); }
+      ` + sh.fragmentShader
+      .replace('#include <roughnessmap_fragment>', ROUGH + ' vec2 bd = beads( vRest * 260.0 ); float dew = bd.x * smoothstep( 0.35, 1.0, uSweat ); roughnessFactor = mix( roughnessFactor - 0.16 * uSweat, 0.12, dew );')
+      .replace('#include <normal_fragment_maps>', 'vec3 flatN = normal;\n' + RELIEF() + '\ngSoft = normalize( mix( normal, flatN, 0.65 ) ); normal = normalize( normal + vec3( bd.y, 0.0, 0.0 ) * dew * 1.4 );')
+      .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
+        void RE_Skin( const in IncidentLight L, const in vec3 P, const in vec3 N, const in vec3 Vw, const in vec3 Nc, const in PhysicalMaterial M, inout ReflectedLight R ) {
+          float nl = clamp( dot( N, L.direction ), 0.0, 1.0 ), sl = dot( gSoft, L.direction );
+          float curve = clamp( length( fwidth( gSoft ) ) / max( length( fwidth( P ) ), 1e-5 ) * 0.011, 0.0, 1.0 );       // tight curves glow more
+          vec3 w = vec3( 0.46, 0.17, 0.09 ) * mix( 0.45, 1.0, curve ), wrap = clamp( ( vec3( sl ) + w ) / ( 1.0 + w ), 0.0, 1.0 ); wrap *= wrap * 0.35 + 0.65;
+          R.directDiffuse += L.color * BRDF_Lambert( M.diffuseColor ) * mix( vec3( nl ), wrap, vec3( 0.92, 0.66, 0.58 ) );
+          vec3 h = normalize( L.direction + Vw ); vec3 s1 = BRDF_GGX( L.direction, Vw, N, M ); PhysicalMaterial T = M; T.roughness = M.roughness * 0.62; s1 = mix( s1, BRDF_GGX( L.direction, Vw, N, T ), 0.32 );
+          R.directSpecular += L.color * s1 * nl;
+        }
+        #undef RE_Direct
+        #define RE_Direct RE_Skin`)
+      .replace('#include <aomap_fragment>', 'vec3 occ = pow( vec3( vSky ), vec3( 0.72, 1.0, 1.12 ) ); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= vSky * vSky;');
   };
+  m.customProgramCacheKey = () => 'skin'; return m;
+}
+
+// Eyes turn to follow the ball: each half rotates about its own centre before skinning.
+function gaze(m, U, centre) {
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uGaze: U.gaze, uEye: { value: centre } });
+    sh.vertexShader = 'uniform vec2 uGaze; uniform vec3 uEye;\nvec3 turnEye( vec3 p ) { float a = uGaze.x, b = uGaze.y; p = vec3( p.x, p.y * cos( b ) - p.z * sin( b ), p.y * sin( b ) + p.z * cos( b ) ); return vec3( p.x * cos( a ) + p.z * sin( a ), p.y, -p.x * sin( a ) + p.z * cos( a ) ); }\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = turnEye( objectNormal );')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec3 c = vec3( sign( position.x ) * uEye.x, uEye.yz ); transformed = turnEye( position - c ) + c; }');
+  };
+  m.customProgramCacheKey = () => 'eye';
 }
 
 export async function loadCharacter(id, roster, base = 'assets') {
-  detailMaps();
-  const cfg = roster[id];
-  const gltf = await new GLTFLoader().loadAsync(`${base}/players/${id}.glb`);
-  const root = gltf.scene;
-  const T = `${base}/tex`;
-  const [skin, eyes, brows, lashes, hair, shoes, shirt, bottom] = await Promise.all([
-    tex(`${T}/skin-${cfg.skin}.webp`), tex(`${T}/${cfg.eyes}.webp`), tex(`${T}/eyebrows-${cfg.brows}.webp`),
-    tex(`${T}/eyelashes-${cfg.lashes}.webp`), tex(`${T}/hair-${cfg.hair}.webp`), tex(`${T}/clothes-shoes05.webp`),
-    tex(`${base}/players/${id}_shirt.webp`), tex(`${base}/players/${id}_bottom.webp`),
-  ]);
-  const cloth = { uLag: { value: new THREE.Vector3() }, uTime: { value: 0 }, uFlap: { value: 0 } };
-  const knitMap = (rx, ry) => { const t = knit.clone(); t.repeat.set(rx, ry); t.needsUpdate = true; return t; };
-  const fabric = (map, rep) => {
-    const m = new THREE.MeshPhysicalMaterial({ map, roughness: 0.82, side: THREE.DoubleSide, sheen: 0.35, sheenRoughness: 0.6,
-      sheenColor: new THREE.Color(0.5, 0.5, 0.52), normalMap: rep ? knitMap(rep * 2, rep) : null, normalScale: new THREE.Vector2(0.35, 0.35) });
-    clothPhysics(m, cloth);
-    return m;
-  };
-  const poreMap = pores.clone(); poreMap.repeat.set(26, 26); poreMap.needsUpdate = true;
+  makeKnit(); const cfg = roster[id], P = `${base}/players/${id}`, T = `${base}/tex`;
+  const [gltf, bin, skin, skinD, eyes, lashes, shoes, shoesD, shirt, shirtD, bottom, bottomD] = await Promise.all([
+    new GLTFLoader().loadAsync(`${P}.glb`), fetch(`${P}.bin`).then((r) => r.arrayBuffer()), tex(`${P}_skin.webp`), tex(`${P}_skin_d.webp`, false), tex(`${T}/${cfg.eyes}.webp`), tex(`${T}/eyelashes-${cfg.lashes}.webp`),
+    tex(`${P}_shoes.webp`), tex(`${P}_shoes_d.webp`, false), tex(`${P}_shirt.webp`), tex(`${P}_shirt_d.webp`, false), tex(`${P}_bottom.webp`), tex(`${P}_bottom_d.webp`, false), loadCloth(`${base}/cloth.wasm`)]);
+  const root = gltf.scene, len = new DataView(bin).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, len))), off = 4 + len;
+  const U = { sweat: { value: 0 }, gaze: { value: new THREE.Vector2() } }, terry = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.96, sheen: 0.9, sheenRoughness: 0.4, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#fff'), 0.4) });
+  const sk = skinMat(skin, skinD, U), shoe = new THREE.MeshPhysicalMaterial({ map: shoes, normalMap: shoesD, roughness: 1, side: THREE.DoubleSide, specularIntensity: 0.6 });
+  shoe.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <normal_fragment_maps>', RELIEF()); }; shoe.customProgramCacheKey = () => 'shoe';
   const mats = {
-    skin: new THREE.MeshPhysicalMaterial({ map: skin, color: cfg.skinTint, roughness: 0.5, specularIntensity: 0.75, normalMap: poreMap, normalScale: new THREE.Vector2(0.22, 0.22) }),
-    eyes: new THREE.MeshPhysicalMaterial({ map: eyes, roughness: 0.08, transparent: true, depthWrite: false, clearcoat: 1 }),
-    brows: new THREE.MeshStandardMaterial({ map: brows, color: cfg.hairColor, transparent: true, depthWrite: false, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }),
-    lashes: new THREE.MeshStandardMaterial({ map: lashes, color: '#120d0a', transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.8 }),
-    hair: new THREE.MeshPhysicalMaterial({ map: hair, color: cfg.hairColor, roughness: 0.55, side: THREE.DoubleSide, alphaTest: 0.5, bumpMap: hair, bumpScale: 2.2, specularIntensity: 0.45 }),
-    shoes: new THREE.MeshPhysicalMaterial({ map: shoes, roughness: 0.55, side: THREE.DoubleSide }),
-    shirt: fabric(shirt, 60), bottom: fabric(bottom, 60), under: fabric(null, 0),
-    bandL: new THREE.MeshPhysicalMaterial({ color: cfg.kit.band, roughness: 0.95, sheen: 0.8, sheenRoughness: 0.5 }),
+    skin: sk, face: sk, shoes: shoe,
+    eyes: new THREE.MeshPhysicalMaterial({ map: eyes, roughness: 0.06, transparent: true, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.02, color: '#d9d2cc' }),
+    lashes: new THREE.MeshStandardMaterial({ map: lashes, color: '#0d0907', opacity: cfg.sex === 'm' ? 0.55 : 0.9, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.8 }),
+    teeth: new THREE.MeshPhysicalMaterial({ color: '#b9aa98', roughness: 0.25 }),
+    shirt: fabric(shirt, shirtD, U, '#fff', [190, 95]), bottom: fabric(bottom, bottomD, U, '#fff', [150, 110]),
+    under: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(cfg.kit.bottom).multiplyScalar(0.8), roughness: 0.6 }), bandL: terry(cfg.kit.band), headband: terry(cfg.headband ?? '#fff'),
+    cap: new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.hairColor).multiplyScalar(0.45), roughness: 0.9, transparent: true }),
   };
   mats.bandR = mats.bandL;
-  mats.under.color.set(cfg.kit.bottom);
-  skinShading(mats.skin);
-  mats.hair.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
-      '#include <map_fragment>\n diffuseColor.rgb *= 1.35 * mix(0.35, 1.0, smoothstep(0.05, 0.85, diffuseColor.a));');
-  };
-  // second hair pass: the wispy ends, blended over the solid core
-  const wisps = mats.hair.clone(); Object.assign(wisps, { transparent: true, depthWrite: false, alphaTest: 0.02, onBeforeCompile: mats.hair.onBeforeCompile });
-  const bones = {}, extra = [];
+  mats.cap.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute vec4 color; varying float vD;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD = color.r;'); sh.fragmentShader = 'varying float vD;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= smoothstep( 0.05, 0.95, vD ) * 0.92;'); }; mats.cap.customProgramCacheKey = () => 'cap';
+  const bones = {}, faces = []; let skel = null;
   root.traverse((o) => {
-    if (o.isBone) bones[o.name] = o;
-    if (o.isMesh) {
-      o.material = mats[o.name] ?? o.material;
-      o.castShadow = !/brows|lashes|eyes/.test(o.name);
-      o.receiveShadow = true;
-      o.frustumCulled = false;
-      if (o.name === 'lashes' || o.name === 'brows') o.renderOrder = 3;
-      if (o.name === 'eyes') o.renderOrder = 2;
-      if (o.name === 'hair') extra.push(o);
-    }
+    if (o.isBone) bones[o.name] = o; if (!o.isMesh) return;
+    if (o.isSkinnedMesh) skel ??= o.skeleton; if (o.morphTargetInfluences) faces.push(o);
+    o.material = mats[o.name] ?? o.material; o.castShadow = !/lashes|eyes|teeth/.test(o.name); o.receiveShadow = true; o.frustumCulled = false;
+    if (o.name === 'lashes') o.renderOrder = 3; if (o.name === 'eyes') o.renderOrder = 1; if (o.name === 'cap') { o.renderOrder = 2; o.userData.noAO = true; }
+    if (o.name === 'eyes') { const p = o.geometry.attributes.position, c = new THREE.Vector3(); let n = 0; for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) { c.x += p.getX(i); c.y += p.getY(i); c.z += p.getZ(i); n++; } gaze(o.material, U, c.multiplyScalar(1 / n)); }
   });
-  for (const o of extra) { const w = o.clone(); w.name = 'wisps'; w.material = wisps; w.castShadow = false; w.renderOrder = 3; o.parent.add(w); if (o.isSkinnedMesh) w.bind(o.skeleton, o.bindMatrix); }
-  return { id, cfg, root, bones, mats, cloth };
+  const garments = new Garments(bin, off, head.cloth, skel, mats), hair = new Hair(bin, off, head, cfg);
+  root.add(...garments.meshes, ...hair.meshes);
+  const char = { id, cfg, root, bones, mats, U, garments, hair, faces, wind: new THREE.Vector3(), expr: {},
+    reset() { garments.reset(); hair.reset(); },
+    express(e) { for (const o of faces) for (const [k, i] of Object.entries(o.morphTargetDictionary)) o.morphTargetInfluences[i] = e[k] ?? 0; },
+    physics(dt) { root.updateMatrixWorld(true); garments.step(dt, char.wind); hair.step(dt, bones.Head, char.wind); } };
+  return char;
 }

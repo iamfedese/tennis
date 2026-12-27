@@ -3,6 +3,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { loadCharacter } from './src/character.js';
+import { Post } from './src/post.js';
+import { Animator } from './src/anim.js';
 const q = new URLSearchParams(location.search);
 const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio);
 r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = 1.15; document.body.append(r.domElement);
@@ -12,10 +14,11 @@ es.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMate
 s.environment = pm.fromScene(es).texture; s.environmentIntensity = .75;
 const sun = new THREE.DirectionalLight('#ffd9ae', 3.6); sun.position.set(3, 3.4, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .01; s.add(sun);
 const f = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: '#b5623c', roughness: .95 })); f.rotation.x = -Math.PI / 2; f.receiveShadow = true; s.add(f);
+const motion = await (await fetch('assets/motion.json')).json();
 const roster = await (await fetch('assets/roster.json')).json();
 const ids = (q.get('ids') ?? 'velasco').split(',');
-for (const [i, id] of ids.entries()) { const c = await loadCharacter(id, roster); c.root.position.x = (i - (ids.length - 1) / 2) * 1.15; c.root.rotation.y = +(q.get('ry') ?? 0); s.add(c.root); }
-const [px, py, pz, ty, fov] = (q.get('cam') ?? '0,1.2,4,0.95,28').split(',').map(Number);
-const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, .05, 50); cam.position.set(px, py, pz); cam.lookAt(px, ty, 0);
-r.render(s, cam); document.title = 'ready';
+for (const [i, id] of ids.entries()) { const c = await loadCharacter(id, roster); c.root.position.x = (i - (ids.length - 1) / 2) * 1.15; s.add(c.root); const an = new Animator(c, motion), x = c.root.position.x, ry = +(q.get('ry') ?? 0); if (q.has('sweat')) c.U.sweat.value = +q.get('sweat'); if (q.has('T')) { c.root.updateMatrixWorld(true); c.reset(); for (let k = 0; k < 40; k++) c.physics(1 / 60); continue; } const S = { x, z: 0, vx: 0, vz: 0, side: -1, phase: 'Free', phaseT: 0, ttc: 0, charge: 0, contact: new THREE.Vector3(), stroke: 'Forehand', button: 1, ballSide: 0, mood: +(q.get('mood') ?? 0), idle: true }; for (let k = 0; k < 70; k++) an.update(1 / 60, S, new THREE.Vector3(Math.sin(ry) * 9 + x, 1.5, Math.cos(ry) * 9)); if (q.has('e')) c.express({ [q.get('e')]: 1 }); }
+const [px, py, pz, ty, fov, tx = px, tz = 0] = (q.get('cam') ?? '0,1.2,4,0.95,28').split(',').map(Number);
+const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, .05, 50); cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz);
+r.toneMapping = THREE.NoToneMapping; const post = new Post(r, s, cam, !q.has('noao')); post.size(innerWidth, innerHeight, 1); post.look({ exposure: .8, tint: [1, 1, 1], bloom: .12 }); post.render(1); document.title = 'ready';
 </script>

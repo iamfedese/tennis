@@ -253,7 +253,7 @@ export class Animator {
     this.racketPos = V(); this.racketQ = Q(); this.leftHand = V(); this.root = V(); this.moodT = 0; this.hopY = 0; this.hipOff = V();
   }
 
-  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.w = 0; } this.lastV.set(0, 0, 0); this.lagV.set(0, 0, 0); }
+  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.w = 0; } this.lastV.set(0, 0, 0); this.char.reset(); }
   onHit() { this.strokeT = 0; }
   onOpponentHit() { this.split = 0; }
 
@@ -553,14 +553,17 @@ export class Animator {
     this.B.Hips.position.copy(P.Hips); this.B.Hips.quaternion.copy(W.Hips);
     for (const n of this.names) { const pn = this.parent[n]; if (pn && this.B[n]) this.B[n].quaternion.copy(q1.copy(W[pn]).invert().multiply(W[n])); }
 
-    // ---- cloth inertia ----------------------------------------------------------------
-    const cl = this.char.cloth;
-    const spin = (p.cy - (this.lastCy ?? p.cy)) / Math.max(dt, 1e-3) * D2R; this.lastCy = p.cy;
-    const want = V(-vx * 0.010 - this.accel.x * 0.0028, clamp(-(airborne - (this.lastHop ?? 0)) / Math.max(dt, 1e-3) * 0.03, -0.03, 0.05), -vz * 0.010 - this.accel.z * 0.0028); this.lastHop = airborne;
-    want.x += clamp(spin, -14, 14) * 0.0022;
-    this.lagV.addScaledVector(want.sub(this.lag), 190 * dt).multiplyScalar(Math.exp(-9 * dt)); // springy
-    this.lag.addScaledVector(this.lagV, dt).clampLength(0, 0.075);
-    cl.uLag.value.copy(this.lag); cl.uTime.value = this.time; cl.uFlap.value = clamp(spd / 7 + Math.abs(spin) * 0.05, 0, 1.2);
+    // ---- face: breathing, blinking, effort -------------------------------------------
+    const F = this.face ??= { blink: 0, next: 1 + Math.random() * 3, effort: 0, shout: 0, smile: 0 }, ease = (k, v, r) => { F[k] += (v - F[k]) * (1 - Math.exp(-r * dt)); };
+    if ((F.next -= dt) < 0) { F.next = 1.6 + Math.random() * 4; F.bt = 0; } F.bt = (F.bt ?? 9) + dt; F.blink = F.bt < 0.2 ? Math.sin(F.bt / 0.2 * Math.PI) : 0;
+    const strain = strokeOn && this.stroke && Math.abs(this.strokeT) < 0.22 ? 0.9 : clamp((spd - 3) / 5, 0, 0.35);
+    ease('effort', s.mood ? 0 : strain, 14); ease('shout', s.mood > 0 ? 0.75 + 0.25 * Math.sin(this.time * 5) : 0, 6); ease('smile', s.idle ? 0.16 : 0, 4);
+    this.char.express({ blink: F.blink, effort: F.effort, shout: F.shout, smile: F.smile });
+    const e = v1.copy(this.look).sub(P.Head).applyQuaternion(q1.copy(W.Head).invert()).normalize(); this.char.U.gaze.value.set(clamp(Math.atan2(e.x, e.z), -0.5, 0.5), clamp(-Math.asin(e.y), -0.3, 0.3));
+
+    // ---- clothes and hair -------------------------------------------------------------
+    if (!this.lastHip || this.lastHip.distanceTo(this.root) > 0.9) this.char.reset(); (this.lastHip ??= V()).copy(this.root);
+    this.char.physics(dt);
   }
 
   feet(dt, s, p, L, contact, legYaw, strokeOn, airborne, c) {
