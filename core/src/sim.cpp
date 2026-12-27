@@ -876,6 +876,19 @@ PlayerInput aiInput(MatchState& s, int i) {
     return out;
 }
 
+void feedBall(MatchState& s, int who, Vec3 from, float tx, float tz, float speed, float topspin) {
+    s.ball = Ball{};
+    s.ball.p = from;
+    s.phase = PointPhase::Rally;
+    s.phaseT = 0;
+    s.end = PointEnd::None;
+    s.pointWinner = -1;
+    s.rally = 0;
+    Vec3 w;
+    const Vec3 v = solveShot(from, tx, tz, speed, topspin, 0.f, 0.25f, w);
+    launch(s, who, v, w);
+}
+
 void initMatch(MatchState& s, const MatchConfig& cfg) {
     s = MatchState{};
     s.cfg = cfg;

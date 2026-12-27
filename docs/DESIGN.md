@@ -50,5 +50,5 @@ Speeds on screen are adjusted to read like broadcast figures. The simulation run
 ## Open questions
 
 - Budget, team size and target date. They decide how much of step 4 is realistic.
-- The development computer. The Unreal work needs a Windows PC with a recent graphics card.
+- A Windows PC. Development is on a Mac with an M2 Pro; the Windows release has to be built on Windows.
 - Name. "Golden Set" is a real tennis term and needs a trademark search.

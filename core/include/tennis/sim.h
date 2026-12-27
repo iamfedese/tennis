@@ -156,5 +156,7 @@ bool bounceBall(Ball& b, const SurfaceParams& sp);
 Vec3 solveShot(Vec3 from, float tx, float tz, float speed, float topspin, float sidespin,
                float netClearance, Vec3& spinOut);
 PlayerInput aiInput(MatchState& s, int who);
+// Puts a ball in play as if `who` had just hit it from `from`, landing at world (tx, tz). For drills.
+void feedBall(MatchState& s, int who, Vec3 from, float tx, float tz, float speed, float topspin);
 
 }  // namespace tennis

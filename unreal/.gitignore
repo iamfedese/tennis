@@ -1,0 +1,13 @@
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+*.xcworkspace
+*.xcodeproj
+.vscode/
+*.sln
+
+# This repository is public. Epic's sample characters and any animation pack from a store may be used
+# in the game but must not be handed out as files, so only our own folder is ever committed.
+Content/*
+!Content/GoldenSet/

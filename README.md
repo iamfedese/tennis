@@ -31,6 +31,7 @@ Hold a shot button before the ball arrives to charge. The stick picks the corner
 | `core/` | The game: ball flight, spin, bounce, shots, movement, AI, scoring. C++17, no dependencies, deterministic at 120 ticks per second |
 | `core/tests/` | Rule and physics tests, an AI-versus-AI balance tool, and the hash check used for native/browser parity |
 | `web/` | The browser build: rendering, animation, crowd, sound, menus |
+| `unreal/` | The Unreal Engine version, just started: see its [README](unreal/README.md) |
 | `tools/characters/` | Builds each athlete: body, face shapes, cloth, strand hair, painted kit and skin |
 | `tools/arena/` | Models both stadiums, bakes their light in Cycles, photographs the crowd and court staff, cleans the sky |
 | `tools/phone.py` | Makes the smaller pictures phones load (`web/assets/m`); run it after changing any picture |
@@ -42,7 +43,7 @@ Hold a shot button before the ball arrives to charge. The stick picks the corner
 ## Build and test
 
 ```bash
-cmake -B build && cmake --build build && ./build/test_sim
+cmake -B build && cmake --build build && ./build/test_sim && ./build/test_present
 ```
 
 ```bash
