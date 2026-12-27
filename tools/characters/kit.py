@@ -112,7 +112,7 @@ def paint(name, base, cfg, U, Pc, Nc, size, g, Tc):
             u = x * .62 + (y - collar + .24) * .78; mix(c, A, line(u, .020)); mix(c, A, line(u - .024, .006)); mix(c, A, line(u + .022, .003))
             t = M.noise3(P * [1, 1, .4], 7, 3, 3); mix(c, B * 1.9 + .03, line((t * 9 % 1 - .5) * .02, .0022) * .55 * (u < -.03)); mix(c, B * .55, (u > .03) * .8); mix(c, A, edge(.012 - dslv) * arm)
         else:
-            f = np.clip((hem + .34 - y) / .32, 0, 1); dots = np.sin(x * 2 * np.pi / .0105) * np.sin(y * 2 * np.pi / .0105) * .5 + .5; mix(c, A, np.clip((f * 1.25 - dots) * 6, 0, 1) * (f > 0) * (1 - arm)); mix(c, A, line(dneck - .026, .006) * (1 - arm)); mix(c, A, edge(.022 - dslv) * arm)
+            f = np.clip((hem + .34 - y) / .32, 0, 1); dots = np.sin(x * 2 * np.pi / .0105) * np.sin(y * 2 * np.pi / .0105) * .5 + .5; sd = ss(.74, .86, frac); mix(c, A, (np.clip((f * 1.25 - dots) * 6, 0, 1) * (1 - sd) + np.clip(f * 1.25 - .1, 0, 1) * sd) * (f > 0) * (1 - arm)); mix(c, A, line(dneck - .026, .006) * (1 - arm)); mix(c, A, edge(.022 - dslv) * arm)
         # breathable panels: rows of tiny holes under the arms and down the spine
         px, py = x / .0042, y / .0042; hole = np.clip((.27 - np.hypot((px + .5 * (np.floor(py) % 2)) % 1 - .5, py % 1 - .5)) * 7, 0, 1); zone = np.maximum(ss(.72, .80, frac) * edge(rel - .16), ss(.055, .04, ax) * back * edge(rel - .10)) * (1 - arm)
         c = c * (1 - .55 * (hole * zone)[..., None]); h = h - hole * zone * .0005

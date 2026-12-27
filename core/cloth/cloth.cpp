@@ -30,6 +30,9 @@ struct Garment {
     V *x, *v, *p, *goal, *goal0, *base, *base0, *nrm, *nrm0;
     int32_t* src;                            // drawn vertex -> welded render vertex (texture seams split vertices)
     V *outP, *outN, *drawP, *drawN;
+    // a cloud of skin points for loose garments, whose cloth can swing over any part of the leg
+    int nb = 0; V *bodyP = nullptr, *bodyN = nullptr, *b1 = nullptr, *b0 = nullptr, *m1 = nullptr, *m0 = nullptr; uint8_t* bj = nullptr; float* bw = nullptr;
+    float *bx = nullptr, *by = nullptr, *bz = nullptr; int32_t* touch = nullptr;
     bool fresh = true;
 };
 Garment G[16];
@@ -75,6 +78,13 @@ int cl_add(int n, float* rest, float* skinP, float* skinN, uint8_t* joint, float
     g.fresh = true;
     return count++;
 }
+void cl_body(int i, int n, float* pos, float* nor, uint8_t* joint, float* weight) {
+    Garment& g = G[i];
+    g.nb = n; g.bodyP = reinterpret_cast<V*>(pos); g.bodyN = reinterpret_cast<V*>(nor); g.bj = joint; g.bw = weight;
+    V** all[] = {&g.b1, &g.b0, &g.m1, &g.m0};
+    for (V** a : all) *a = grab<V>(n);
+    g.bx = grab<float>(n); g.by = grab<float>(n); g.bz = grab<float>(n); g.touch = grab<int32_t>(g.n);
+}
 float* cl_positions(int i) { return &G[i].drawP->x; }
 float* cl_normals(int i) { return &G[i].drawN->x; }
 void cl_reset(int i) { G[i].fresh = true; }
@@ -90,12 +100,33 @@ void cl_step(int id, float dt, int sub, float wx, float wy, float wz, float grav
         V m = skinPoint(g.sweight + 4 * i, g.sjoint + 4 * i, g.skinN[i], true);
         g.nrm[i] = m * (1.f / std::fmax(len(m), 1e-6f));
     }
+    for (int i = 0; i < g.nb; ++i) {
+        g.b0[i] = g.b1[i]; g.m0[i] = g.m1[i];
+        g.b1[i] = skinPoint(g.bw + 4 * i, g.bj + 4 * i, g.bodyP[i], false);
+        const V m = skinPoint(g.bw + 4 * i, g.bj + 4 * i, g.bodyN[i], true);
+        g.m1[i] = m * (1.f / std::fmax(len(m), 1e-6f));
+    }
     if (g.fresh) {
+        for (int i = 0; i < g.nb; ++i) { g.b0[i] = g.b1[i]; g.m0[i] = g.m1[i]; }
         for (int i = 0; i < n; ++i) { g.x[i] = g.goal[i]; g.v[i] = {0, 0, 0}; g.goal0[i] = g.goal[i]; g.base0[i] = g.base[i]; g.nrm0[i] = g.nrm[i]; }
         g.fresh = false;
         sub = 24; dt = 0.1f;                  // let it settle before anyone sees it
     }
     if (dt <= 0) return;
+    // the nearest bit of leg for every particle, once a frame
+    for (int i = 0; i < g.nb; ++i) { g.bx[i] = g.b0[i].x; g.by[i] = g.b0[i].y; g.bz[i] = g.b0[i].z; }
+    for (int i = 0; g.nb && i < n; ++i) {
+        const V x = g.x[i];
+        float best = 1e9f;
+        int at = -1;
+        for (int k = 0; k + 4 <= g.nb; k += 4) {
+            float d[4];
+            for (int q = 0; q < 4; ++q) { const float a = g.bx[k + q] - x.x, b = g.by[k + q] - x.y, c = g.bz[k + q] - x.z; d[q] = a * a + b * b + c * c; }
+            const float lo = std::fmin(std::fmin(d[0], d[1]), std::fmin(d[2], d[3]));
+            if (lo < best) { best = lo; at = d[0] == lo ? k : d[1] == lo ? k + 1 : d[2] == lo ? k + 2 : k + 3; }
+        }
+        g.touch[i] = best < 0.09f * 0.09f && g.roam[i] > 0.004f ? at : -1;
+    }
     const float h = dt / sub, ih = 1 / h;
     for (int s = 0; s < sub; ++s) {
         const float u = float(s + 1) / sub;
@@ -135,6 +166,12 @@ void cl_step(int id, float dt, int sub, float wx, float wy, float wz, float grav
                 slip = slip - m * dot(slip, m);
                 const float f = std::fmin(1.f, 0.35f * over / std::fmax(len(slip), 1e-6f) + 0.02f);
                 x = x - slip * f;
+            }
+            if (g.nb && g.touch[i] >= 0) {
+                const int k = g.touch[i];
+                const V c = g.b0[k] + (g.b1[k] - g.b0[k]) * u, q = g.m0[k] + (g.m1[k] - g.m0[k]) * u;
+                const float in = 0.009f - dot(x - c, q);
+                if (in > 0) x = x + q * in;
             }
             g.x[i] = x;
             V v = (x - g.p[i]) * ih;

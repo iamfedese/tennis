@@ -29,6 +29,7 @@ export class Garments {
       const a = (k) => read(buf, base, h[k]), n = h.roam[2], ne = h.edges[2] / 2, nt = h.tri[2] / 3, nr = h.stStart[2] - 1, nx = h.src[2];
       const id = C.cl_add(n, put(a('rest')), put(a('skinP')), put(a('skinN')), put(a('joint')), put(a('weight')), put(a('sjoint')), put(a('sweight')), put(a('roam')), put(a('gap')),
         ne, put(a('edges')), put(a('edgeData')), nt, put(a('tri')), nr, put(a('stStart')), put(a('stIndex')), put(a('stWeight')), nx, put(a('src')));
+      if (h.bodyP) C.cl_body(id, h.bodyP[2] / 3, put(a('bodyP')), put(a('bodyN')), put(a('bodyJ')), put(a('bodyW')));
       const g = new THREE.BufferGeometry();
       for (const k of ['position', 'normal', 'old']) { if (k === 'old') continue; const b = new THREE.BufferAttribute(new Float32Array(nx * 3), 3); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); }
       g.setAttribute('uv', new THREE.BufferAttribute(a('uv').slice(), 2)); g.setAttribute('shade', new THREE.BufferAttribute(a('shade').slice(), 2)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(a('index')), 1));

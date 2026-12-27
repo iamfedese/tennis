@@ -449,6 +449,12 @@ def build(H, pid, cfg, out):
         ao = M.sky(rp, normals(rp, t2), [btree] + [M.tree(q[0], q[1]) for m, q in parts.items() if m in ('shirt', 'bottom', 'under')], rays=20) * .6 + .4
         pack.add(name, rest=p.astype('f4'), skinP=sq.astype('f4'), skinN=sN.astype('f4'), joint=jj.astype('u1'), weight=ww.astype('f4'), sjoint=js.astype('u1'), sweight=wsk.astype('f4'), roam=roam.astype('f4'), gap=gap.astype('f4'),
                  edges=edges.astype('i4'), edgeData=ed.astype('f4'), tri=t2.astype('i4'), stStart=S1.indptr.astype('i4'), stIndex=S1.indices.astype('i4'), stWeight=S1.data.astype('f4'), src=src.astype('i4'), uv=uv.astype('f4'), index=idx.astype('i4'), shade=np.c_[ao, S1 @ sweat][src].astype('f4'))
+        if name == 'bottom' and not male: # what a loose skirt can land on: the shorts below it, then bare thigh
+            up, ut, uW = parts['under']; un = normals(up, ut); b_ = (armw < .02) & (wpos[:, 1] < up[:, 1].min() + .01) & (wpos[:, 1] > p[:, 1].min() - .14); lowr = up[:, 1] < p[:, 1].max() - .05
+            BP, BN, BW = np.r_[up[lowr], wpos[b_]], np.r_[un[lowr], wn[b_]], np.r_[uW[lowr], WB[b_]]; pick, left = [], np.ones(len(BP), bool); tr_ = cKDTree(BP)
+            for i in np.random.default_rng(2).permutation(len(BP)):
+                if left[i]: pick.append(i); left[tr_.query_ball_point(BP[i], .017)] = False
+            pick = np.array(pick[:len(pick) // 4 * 4]); bj, bw_ = top4(BW[pick]); print('  leg points', len(pick)); pack.more(name, bodyP=BP[pick].astype('f4'), bodyN=BN[pick].astype('f4'), bodyJ=bj.astype('u1'), bodyW=bw_.astype('f4'))
         kit.paint(name, f'{kd}/{pid}', cfg, U, rp[t2], normals(rp, t2)[t2], size, dict(collar=collar, waist=waist, hem=hem, low=p[:, 1].min(), bones=bones, bi=bi), (S1 @ tm)[t2])
         print(' ', pid, name, 'particles', n, 'links', len(edges), 'drawn', len(idx), flush=True)
 
@@ -506,6 +512,8 @@ class Pack:
         o = len(self.blob); self.blob += np.ascontiguousarray(a).tobytes(); return [a.dtype.str[1:], o, int(a.size)]
 
     def add(self, name, **arrays): self.head['cloth'][name] = {k: self.put(v) for k, v in arrays.items()}
+
+    def more(self, name, **arrays): self.head['cloth'][name].update({k: self.put(v) for k, v in arrays.items()})
 
     def hair(self, P, width, on):
         lo, hi = P.min((0, 1)), P.max((0, 1)); q = np.round((P - lo) / np.maximum(hi - lo, 1e-9) * 65535).astype(np.uint16)
