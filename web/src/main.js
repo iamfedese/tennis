@@ -116,7 +116,7 @@ function onEvent(e, s, re) {
   else if (e.type === EV.MatchEnd) { cheerT = 1; sfx.roar(1); setTimeout(() => finish(cur[33]), 3200); }
 }
 let wantReplay = false, shake = 0;
-function finish(w) { if (mode !== 'play') return; $('#ot').textContent = `${roster[players[w].id].name} wins`; $('#os').textContent = `${cur[34] || cur[26]} – ${cur[35] || cur[27]}`; $('#again').textContent = 'Play again'; $('#over').hidden = false; $('#again').focus(); mode = 'over'; }
+function finish(w) { if (mode !== 'play') return; $('#ot').textContent = `${roster[players[w].id].name} wins`; const g = [cur[34] || cur[26], cur[35] || cur[27]]; $('#os').textContent = `${g[w]} – ${g[1 - w]}`; $('#again').textContent = 'Play again'; $('#over').hidden = false; $('#again').focus(); mode = 'over'; }
 function setPause(p) { if (mode !== 'play') return; paused = p; $('#over').hidden = !p; if (p) { $('#ot').textContent = 'Paused'; $('#os').textContent = ''; $('#again').textContent = 'Resume'; $('#again').focus(); } }
 
 // ---- replay ---------------------------------------------------------------------------------
