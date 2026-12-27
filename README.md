@@ -33,6 +33,7 @@ Hold a shot button before the ball arrives to charge. The stick picks the corner
 | `web/` | The browser build: rendering, animation, crowd, sound, menus |
 | `tools/characters/` | Builds each athlete: body, face shapes, cloth, strand hair, painted kit and skin |
 | `tools/arena/` | Models both stadiums, bakes their light in Cycles, photographs the crowd and court staff, cleans the sky |
+| `tools/phone.py` | Makes the smaller pictures phones load (`web/assets/m`); run it after changing any picture |
 | `tools/squeeze.py` | Packs the binary files small enough for the web |
 | `core/cloth/` | The live cloth solver. Purely visual, it never touches the match |
 | `tools/motion/` | Cuts seamless movement loops from motion capture |

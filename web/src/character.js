@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Garments, load, loadCloth, unpack } from './cloth.js';
 import { Hair } from './hair.js';
+import { file } from './device.js';
 
 const texLoader = new THREE.TextureLoader(), cache = new Map();
 export function tex(url, srgb = true) {
-  if (!cache.has(url)) cache.set(url, texLoader.loadAsync(url).then((t) => { t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; return t; }));
+  if (!cache.has(url)) cache.set(url, texLoader.loadAsync(file(url)).catch(() => { throw new Error(`could not load ${file(url)}`); }).then((t) => { t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; return t; }));
   return cache.get(url);
 }
 
@@ -42,7 +43,7 @@ function fabric(map, d, U, color, knitRep) {
         }
         #undef RE_Direct
         #define RE_Direct RE_Cloth`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vShade.x; reflectedLight.indirectSpecular *= vShade.x * vShade.x;');
+      .replace('#include <aomap_fragment>', 'float sky = clamp( vShade.x, 0.0, 1.0 ); reflectedLight.indirectDiffuse *= sky; reflectedLight.indirectSpecular *= sky * sky;');
   };
   m.customProgramCacheKey = () => 'fabric'; return m;
 }
@@ -70,7 +71,7 @@ function skinMat(map, d, U) {
         }
         #undef RE_Direct
         #define RE_Direct RE_Skin`)
-      .replace('#include <aomap_fragment>', 'vec3 occ = pow( vec3( vSky ), vec3( 0.72, 1.0, 1.12 ) ); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= vSky * vSky;');
+      .replace('#include <aomap_fragment>', 'float sky = clamp( vSky, 0.0, 1.0 ); vec3 occ = pow( vec3( sky ), vec3( 0.72, 1.0, 1.12 ) ); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= sky * sky; // smoothed edges can read slightly below zero');
   };
   m.customProgramCacheKey = () => 'skin'; return m;
 }

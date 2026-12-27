@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makePeople } from './crowd.js';
 import { read, unpack } from './cloth.js';
+import { file, hi, safe } from './device.js';
 
 export const VENUES = {
   clay: { surface: 1, title: 'COSTA AUREA', sub: 'OPEN', env: 1.45, exposure: 0.94, wall: '#173f31', ink: '#efe6cf', night: 0, tint: [0.965, 1.0, 1.05], sat: 0.93, bloom: 0.14, haze: [0.62, 0.66, 0.72], lm: 1.22 },
@@ -15,14 +16,18 @@ const pick = (a) => a[(rnd() * a.length) | 0], C3 = (a) => new THREE.Color(...a)
 
 // ---- files --------------------------------------------------------------------------------------
 const loader = new THREE.TextureLoader(), bin = async (u) => { const { buf, base, head } = await unpack(u); return { h: head, a: (d) => read(buf, base, d) }; };
-const image = (u, srgb, wrap) => loader.loadAsync(u).then((t) => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; });
-export async function loadArena(base = 'assets/arena', keys = Object.keys(VENUES)) {
+const image = (u, srgb, wrap) => loader.loadAsync(file(u)).catch(() => { throw new Error(`could not load ${file(u)}`); }).then((t) => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; });
+export async function loadArena(base = 'assets/arena') { // what both courts share
   const A = { people: {}, staff: null, venue: {} }, jobs = [];
   for (const [k, f, s] of [['c', 'people', true], ['n', 'people_n', false], ['s', 'people_s', false]]) jobs.push(image(`${base}/${f}.webp`, s).then((t) => { t.flipY = false; t.needsUpdate = true; A.people[k] = t; }));
-  for (const [k, f] of [['clayD', 'clay_d'], ['clayN', 'clay_n'], ['stoneD', 'stone_d'], ['stoneN', 'stone_n']]) jobs.push(image(`${base}/${f}.webp`, false, true).then((t) => { A[k] = t; }));
-  jobs.push(bin(`${base}/staff.bin`).then(async (b) => { A.staff = b; A.staffTex = {}; await Promise.all([...new Set(b.h.parts.flatMap((p) => Object.values(p.tex)))].map(async (f) => { const t = await image(`${base}/${f}`, true); t.flipY = false; A.staffTex[f] = t; })); }));
-  for (const k of keys) { const v = A.venue[k] = {}; jobs.push(bin(`${base}/${k}.bin`).then((b) => { v.b = b; }), image(`${base}/${k}_light.webp`, false).then((t) => { t.flipY = false; t.anisotropy = 8; v.light = t; }), image(`${base}/${k}_sky.webp`, true).then((t) => { t.wrapS = THREE.RepeatWrapping; v.sky = t; })); }
-  await Promise.all(jobs); return A;
+  for (const [k, f] of [['stoneD', 'stone_d'], ['stoneN', 'stone_n']]) jobs.push(image(`${base}/${f}.webp`, false, true).then((t) => { A[k] = t; }));
+  jobs.push(bin(`${base}/staff.bin`).then((b) => { A.staff = b; })); await Promise.all(jobs); return A;
+}
+export async function loadVenue(A, k, base = 'assets/arena') {
+  const v = {}, jobs = [bin(`${base}/${k}.bin`).then((b) => { v.b = b; }), image(`${base}/${k}_light.webp`, false).then((t) => { t.flipY = false; t.anisotropy = 8; v.light = t; }), image(`${base}/${k}_sky.webp`, true).then((t) => { t.wrapS = THREE.RepeatWrapping; v.sky = t; })];
+  if (k === 'clay') for (const [n, f] of [['clayD', 'clay_d'], ['clayN', 'clay_n']]) jobs.push(image(`${base}/${f}.webp`, false, true).then((t) => { A[n] = t; }));
+  v.staff = {}; for (const f of new Set(A.staff.h.parts.map((p) => p.tex[k]))) jobs.push(image(`${base}/${f}`, true).then((t) => { t.flipY = false; v.staff[f] = t; }));
+  await Promise.all(jobs); A.venue[k] = v;
 }
 
 function noiseTex(n = 512) { // tileable: R fine grain, G soft clouds, B speckle, A brush streaks
@@ -112,7 +117,8 @@ function litMaterial(o) {
 function text2(v) { return text(4096, 200, (c, w, h) => { c.fillStyle = v.wall; c.fillRect(0, 0, w, h); c.fillStyle = v.ink; c.textBaseline = 'middle'; c.textAlign = 'center'; SPONSORS.forEach((s, i) => { c.font = [`700 ${h * 0.50}px Georgia, serif`, `600 ${h * 0.36}px Helvetica, Arial, sans-serif`, `italic 700 ${h * 0.48}px Georgia, serif`, `900 ${h * 0.44}px Arial Black, Arial, sans-serif`][i % 4]; const k = Math.min(1, w / 8 * 0.80 / c.measureText(s).width); c.save(); c.translate((i + 0.5) * w / 8, h * 0.52); c.scale(k, k); c.fillText(s, 0, 0); c.restore(); }); c.globalAlpha = 0.18; for (let i = 0; i <= 8; i++) c.fillRect(i * w / 8 - 1, 0, 2, h); }); }
 
 export class World {
-  constructor(renderer, scene, key, A, hi) {
+  constructor(renderer, scene, key, A) {
+    this.maps = hi ? [] : [A.venue[key].light, A.venue[key].sky, ...Object.values(A.venue[key].staff)]; // a phone keeps only one court on the graphics chip
     const v = this.v = VENUES[key]; this.key = key; this.scene = scene; this.hi = hi; const G = this.group = new THREE.Group(); scene.add(G); this.noise = noiseTex();
     const F = A.venue[key], H = this.head = F.b.h, a = (d) => F.b.a(d), light = F.light, range = H.range * v.lm, T = this.T = { value: 0 };
     const sunDir = this.sunDir = v.night ? new THREE.Vector3(-0.45, 0.80, 0.38).normalize() : new THREE.Vector3(...H.sun), sunCol = v.night ? new THREE.Vector3() : new THREE.Vector3(...H.sunCol).multiplyScalar(H.sunI / Math.PI);
@@ -134,7 +140,7 @@ export class World {
     this.seats(v, G, H, a, A, base); this.rails(v, G, a(H.rails), base);
     // light: one sun, or four banks of floodlights
     const mk = (dir, c, i, size, box) => { const l = new THREE.DirectionalLight(c, i); l.position.copy(dir).multiplyScalar(45); l.castShadow = true; l.shadow.mapSize.setScalar(size); Object.assign(l.shadow.camera, { left: -box[0], right: box[0], top: box[1], bottom: -box[1], near: 10, far: 90 }); l.shadow.normalBias = 0.012; l.shadow.bias = -0.00015; G.add(l, l.target); return l; };
-    this.lights = v.night ? [[-0.62, 0.62, 0.46, 1.95], [0.60, 0.66, 0.44, 1.35], [-0.52, 0.62, -0.60, 1.35], [0.58, 0.60, -0.55, 1.10]].map(([x, y, z, i]) => mk(new THREE.Vector3(x, y, z).normalize(), '#eef3ff', i, hi ? 3072 : 1024, [19, 15])) : [mk(sunDir, new THREE.Color(...H.sunCol), H.sunI, hi ? 6144 : 2048, [19, 14])]; for (const l of this.lights) l.shadow.radius = v.night ? 2.4 : 1.6;
+    this.lights = v.night ? [[-0.62, 0.62, 0.46, 1.95], [0.60, 0.66, 0.44, 1.35], [-0.52, 0.62, -0.60, 1.35], [0.58, 0.60, -0.55, 1.10]].map(([x, y, z, i]) => mk(new THREE.Vector3(x, y, z).normalize(), '#eef3ff', i, hi ? 3072 : safe ? 512 : 1024, [19, 15])) : [mk(sunDir, new THREE.Color(...H.sunCol), H.sunI, hi ? 6144 : safe ? 1024 : 2048, [19, 14])]; for (const l of this.lights) l.shadow.radius = v.night ? 2.4 : 1.6;
     this.net(v, G); this.props(v, G, A); this.staff(v, G, A); this.blobs = A.staff.h.feet; this.fx(v, G); this.air(v, G);
     // what the players see around them lights them
     dome.material.uniforms.uDisc.value = 0; const pm = new THREE.PMREMGenerator(renderer), off = []; G.traverse((o) => { if (o.userData.dyn) { off.push(o); o.visible = false; } }); this.env = pm.fromScene(scene, 0, 0.1, 900, { position: new THREE.Vector3(0, 1.3, 0) }); pm.dispose(); off.forEach((o) => { o.visible = true; }); dome.material.uniforms.uDisc.value = v.night ? 0 : 1; scene.environment = this.env.texture; scene.environmentIntensity = v.env;
@@ -190,7 +196,7 @@ export class World {
 
   staff(v, G, A) {
     const b = A.staff; for (const p of b.h.parts) {
-      const g = new THREE.BufferGeometry(); for (const [n, s, c] of [['position', 'p', 3], ['normal', 'n', 3], ['uv', 'u', 2]]) g.setAttribute(n, new THREE.BufferAttribute(b.a(p[s]), c)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(b.a(p.i)), 1)); const hair = p.kind === 'hair', map = A.staffTex[p.tex[this.key]], c = new THREE.Color(...p.tint); if (hair) c.multiplyScalar(2.2);
+      const g = new THREE.BufferGeometry(); for (const [n, s, c] of [['position', 'p', 3], ['normal', 'n', 3], ['uv', 'u', 2]]) g.setAttribute(n, new THREE.BufferAttribute(b.a(p[s]), c)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(b.a(p.i)), 1)); const hair = p.kind === 'hair', map = A.venue[this.key].staff[p.tex[this.key]], c = new THREE.Color(...p.tint); if (hair) c.multiplyScalar(2.2);
       const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map, color: c, roughness: { skin: 0.5, eye: 0.1, hair: 0.55, shoe: 0.5, cloth: 0.85 }[p.kind], alphaTest: hair ? 0.4 : 0, transparent: p.kind === 'eye', side: hair || p.kind === 'cloth' ? THREE.DoubleSide : THREE.FrontSide, sheen: p.kind === 'cloth' ? 0.3 : 0 })); m.castShadow = p.kind !== 'eye' && !v.night && this.hi; m.receiveShadow = true; m.frustumCulled = false; G.add(m);
     }
   }
@@ -247,5 +253,5 @@ export class World {
     for (let i = 0; i < this.nD; i++) { const a = this.dL[i * 3] += dt, l = this.dL[i * 3 + 1]; if (a > l) { this.dS[i * 2 + 1] = 0; continue; } const u = a / l, dr = Math.exp(-3.5 * dt); for (let k = 0; k < 3; k++) { this.dV[i * 3 + k] *= dr; this.dP[i * 3 + k] += this.dV[i * 3 + k] * dt; } this.dV[i * 3 + 1] -= 0.5 * dt; if (this.dP[i * 3 + 1] < 0.01) this.dP[i * 3 + 1] = 0.01; this.dS[i * 2] = 0.07 + 0.42 * Math.sqrt(u); this.dS[i * 2 + 1] = this.dL[i * 3 + 2] * (1 - u) ** 1.6 * Math.min(1, u * 12); }
     for (const k of ['position', 'aS']) this.dust.geometry.attributes[k].needsUpdate = true;
   }
-  dispose() { this.scene.remove(this.group); this.env.dispose(); this.lights.forEach((l) => l.dispose()); this.boards.forEach((t) => t.dispose()); this.clockT.dispose(); this.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); this.noise.dispose(); }
+  dispose() { this.scene.remove(this.group); this.env.dispose(); this.lights.forEach((l) => l.dispose()); this.boards.forEach((t) => t.dispose()); this.clockT.dispose(); this.maps.forEach((t) => t.dispose()); this.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); this.noise.dispose(); }
 }

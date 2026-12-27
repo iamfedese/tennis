@@ -47,8 +47,8 @@ function material(cfg, u, brow) {
         float tl = dot(gT, L.direction), tv = dot(gT, Vw), sl = sqrt(max(0.0, 1.0 - tl * tl)), sv = sqrt(max(0.0, 1.0 - tv * tv)), nl = dot(N, L.direction);
         float body = clamp(nl * 0.6 + 0.4, 0.0, 1.0); float dif = sl * body * gRoot;
         float th = tl + tv, sh = (fract(vInfo.y * 13.0) - 0.5) * 0.05;       // cone around the strand: white glint, then the tinted one from inside
-        float g1 = exp(-pow((th - 0.07 + sh) / 0.13, 2.0)), g2 = exp(-pow((th + 0.11 + sh) / 0.24, 2.0)), back = pow(clamp(dot(-L.direction, Vw), 0.0, 1.0), 6.0);
-        vec3 c = M.diffuseColor;
+        float a1 = (th - 0.07 + sh) / 0.13, a2 = (th + 0.11 + sh) / 0.24, g1 = exp(-a1 * a1), g2 = exp(-a2 * a2), back = pow(clamp(dot(-L.direction, Vw), 0.0, 1.0), 6.0);
+        vec3 c = max(M.diffuseColor, 0.0);
         R.directDiffuse += L.color * c * dif * 0.30;
         R.directSpecular += L.color * (vec3(0.011) * g1 + pow(c, vec3(0.8)) * 0.30 * g2) * sv * body * gRoot + L.color * pow(c, vec3(0.75)) * 0.34 * back * sl * (0.2 + 0.8 * vInfo.x) * clamp(nl + 0.75, 0.0, 1.0);
       }

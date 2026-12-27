@@ -13,7 +13,7 @@ export function read(buf, base, [t, off, n, lo, k]) { // see tools/squeeze.py
   const q = new Uint16Array(buf, base + off, n), a = new TYPE[t](n); for (let i = 0; i < n; i++) a[i] = lo + q[i] * k; return a;
 }
 export async function load(url) { // a file that may be gzipped
-  const r = await fetch(url); if (!r.ok) throw new Error(`${url} is missing`); const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2);
+  const r = await fetch(url); if (!r.ok) throw new Error(`could not load ${url} (${r.status})`); const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2);
   return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b;
 }
 export async function unpack(url) {

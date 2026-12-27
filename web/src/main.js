@@ -3,17 +3,16 @@ import * as THREE from 'three';
 import { loadCharacter } from './character.js';
 import { Animator } from './anim.js';
 import { makeRacket } from './racket.js';
-import { World, VENUES, loadArena } from './world.js';
+import { World, VENUES, loadArena, loadVenue } from './world.js';
 import { Post } from './post.js';
 import { startAudio, sfx, crowdAudio } from './audio.js';
+import { hi, safe, starting, touch } from './device.js';
 
 const $ = (s) => document.querySelector(s), Q = new URLSearchParams(location.search);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
 const TICK = 1 / 120, PHASE = ['Free', 'Armed', 'Commit', 'Follow', 'Dive', 'GetUp', 'ServeReady', 'Toss'], STROKE = ['Forehand', 'Backhand', 'Overhead'];
 const PRE = 0, OVER = 3, DONE = 4, NV = 100;
 const EV = { Hit: 1, Bounce: 2, NetCord: 3, NetHit: 4, Fault: 5, Let: 6, PointEnd: 7, GameEnd: 8, SetEnd: 9, MatchEnd: 10, Toss: 11, Dive: 12, Whiff: 13 };
-const touch = matchMedia('(pointer: coarse)').matches || Q.has('touch');
-const hi = Q.get('q') ? Q.get('q') === 'hi' : !touch;
 //             speed power control serve net stamina
 const CAST = {
   velasco: { s: [0.62, 0.86, 0.60, 0.70, 0.45, 0.72], style: 'Heavy topspin from the back of the court. Wears you down, then steps in.' },
@@ -26,9 +25,12 @@ const ORDER = Object.keys(CAST), CRED = ['Speed', 'Power', 'Control', 'Serve', '
 const renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(38, 1, 0.1, 900), post = new Post(renderer, scene, camera, hi);
-let pr = Math.min(devicePixelRatio || 1, hi ? 2 : 1.5); if (Q.has('pr')) pr = +Q.get('pr');
+let pr = Math.min(devicePixelRatio || 1, hi ? 2 : safe ? 1 : 1.5); if (Q.has('pr')) pr = +Q.get('pr');
 function resize() { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.size(innerWidth, innerHeight, pr); if (world) world.dust.material.uniforms.uH.value = innerHeight * pr / 2; }
 addEventListener('resize', resize);
+$('#c').addEventListener('webglcontextlost', (e) => { e.preventDefault(); starting(!hi); stuck(hi ? 'The graphics card stopped responding.' : 'This device ran out of graphics memory. Try again to start in the lightest mode.'); });
+function stuck(m) { mode = 'stuck'; $('#load').hidden = false; $('#load').style.opacity = 1; $('#loadmsg').textContent = m; $('#retry').hidden = false; }
+$('#retry').onclick = () => location.reload();
 
 if (Q.has('noao')) post.ao.enabled = false;
 let world, sim, view, chars = {}, roster, motion, arena, mode = 'load', players = [], anims = [], rackets = [], cfg = null;
@@ -68,10 +70,21 @@ if (touch) {
 }
 
 // ---- match ----------------------------------------------------------------------------------
-function setVenue(key) { if (world?.key === key) return; world?.dispose(); world = new World(renderer, scene, key, arena, hi); if (lite) world.lite(); post.look(VENUES[key]); resize(); }
+function setVenue(key) { if (world?.key === key) return; world?.dispose(); world = new World(renderer, scene, key, arena); if (lite) world.lite(); post.look(VENUES[key]); resize(); }
+// Athletes and courts are fetched when first needed, so the game starts sooner and a phone never holds what it does not show.
+const jobs = {}; let turn = 0;
+const once = (k, f) => jobs[k] ??= f().catch((e) => { delete jobs[k]; throw e; });
+const getChar = (id) => once(id, async () => { chars[id] = await loadCharacter(id, roster); }), getVenue = (k) => once(k, () => loadVenue(arena, k));
+function need(ids, venue, go) { // runs `go` now if everything is here, otherwise once it has arrived
+  const me = ++turn; if (ids.every((i) => chars[i]) && arena.venue[venue]) { $('#play').disabled = false; $('#play').textContent = 'Play'; return go(); }
+  $('#play').disabled = true; $('#play').textContent = 'Loading'; return Promise.all([...ids.map(getChar), getVenue(venue)]).then(() => { if (me === turn && mode !== 'stuck') { $('#play').disabled = false; $('#play').textContent = 'Play'; go(); } }).catch(failed);
+}
+let watchT = 0; function watch() { if (hi) return; starting(true); clearTimeout(watchT); watchT = setTimeout(() => { if (mode !== 'stuck') starting(false); }, 12000); } // a phone that kills the page in this window gets the lightest mode next time
+addEventListener('pagehide', () => { if (mode !== 'stuck' && mode !== 'load') starting(false); });
+function failed(e) { console.error(e); stuck(`Could not start: ${e.message}`); }
 function place(ids) { players.forEach((c) => scene.remove(c.root)); rackets.forEach((r) => r.removeFromParent()); players = ids.map((i) => chars[i]); anims = players.map((c) => new Animator(c, motion)); rackets = players.map((c) => { const r = makeRacket(c.cfg.kit.racket); c.root.add(r); scene.add(c.root); return r; }); }
 function startMatch(o) {
-  cfg = o; setVenue(o.venue); place([o.p0, o.p1]); human = o.mode === 'cpu' ? [1, 0] : o.mode === 'two' ? [1, 1] : [0, 0];
+  if (!Q.has('t')) watch(); cfg = o; setVenue(o.venue); place([o.p0, o.p1]); human = o.mode === 'cpu' ? [1, 0] : o.mode === 'two' ? [1, 1] : [0, 0];
   [o.p0, o.p1].forEach((p, i) => sim.tn_stats(i, ...CAST[p].s, 0));
   sim.tn_init(o.seed ?? (Math.random() * 1e9) | 0, VENUES[o.venue].surface, o.games, 1, human[0] ? 0 : 1, human[1] ? 0 : 1, o.skill, o.mode === 'demo' ? o.skill : 0.7);
   cur.set(view.subarray(0, NV)); prev.set(cur); evSeen = cur[7]; recN = tick = points = 0; recEv.length = 0; lastReplay = -3; replay = null; rallyStart = 0; acc = 0; paused = false; mode = 'play'; cutT = 0.5; camInit = false;
@@ -173,15 +186,15 @@ function cameraReplay(dt) {
 
 // ---- menu -----------------------------------------------------------------------------------
 const heroBall = V(-3, 1.4, -6);
-function menu() { mode = 'menu'; $('#menu').hidden = false; $('#over').hidden = $('#hud').hidden = $('#touch').hidden = true; setVenue($('#venue').value); showPick(0); }
-function showPick(d) { menuPick = (menuPick + d + 4) % 4; const id = ORDER[menuPick], c = CAST[id]; $('#pname').textContent = roster[id].name; $('#pstyle').textContent = c.style; $('#pstats').innerHTML = CRED.map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.s[i] * 100}%"></i></dd>`).join(''); const o = $('#opp'), was = o.value; o.replaceChildren(...ORDER.filter((p) => p !== id).map((p) => new Option(roster[p].name, p))); if (was && was !== id) o.value = was; place([id]); ball.visible = false; trail.material.uniforms.uA.value = 0; spot.material.opacity = 0; camInit = false; cutT = 0.3; }
+function menu() { mode = 'menu'; $('#menu').hidden = false; $('#over').hidden = $('#hud').hidden = $('#touch').hidden = true; showPick(0); }
+function showPick(d) { menuPick = (menuPick + d + 4) % 4; const id = ORDER[menuPick], c = CAST[id]; $('#pname').textContent = roster[id].name; $('#pstyle').textContent = c.style; $('#pstats').innerHTML = CRED.map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.s[i] * 100}%"></i></dd>`).join(''); const o = $('#opp'), was = o.value; o.replaceChildren(...ORDER.filter((p) => p !== id).map((p) => new Option(roster[p].name, p))); if (was && was !== id) o.value = was; return need([id], $('#venue').value, () => { if (mode !== 'menu') return; setVenue($('#venue').value); place([id]); ball.visible = false; trail.material.uniforms.uA.value = 0; spot.material.opacity = 0; camInit = false; cutT = 0.3; }); }
 function menuFrame(dt) { const s = { x: 0, z: -9.2, vx: 0, vz: 0, side: -1, phase: 'Free', phaseT: 0, ttc: 0, contact: V(), stroke: 'Forehand', button: 1, ballSide: 0, mood: 0, idle: true }; anims[0].update(dt, s, heroBall); rackets[0].position.copy(anims[0].racketPos); rackets[0].quaternion.copy(anims[0].racketQ); world.mark(0, -9.2, 0.45, 0.38, 0, 0.4, 2, world.pBlob[0]); const wide = camera.aspect > 1, low = innerHeight < 620 && wide ? -1 : 1; want.set(Math.sin(time * 0.12) * 0.35 + (wide ? -0.9 * low : 0.2), wide ? 1.25 : 1.3, -9.2 + (wide ? 4.1 : 5.2)); wt.set(wide ? -0.95 * low * (low < 0 ? 0.55 : 1) : 0, wide ? 1.0 : 0.45, -9.2); follow(dt, 3, wide ? 32 : 36); post.focus(camera.position.distanceTo(anims[0].root), 1.15); }
-$('#prev').onclick = () => { startAudio(); sfx.ui(); showPick(-1); }; $('#next').onclick = () => { startAudio(); sfx.ui(); showPick(1); }; $('#venue').onchange = () => { setVenue($('#venue').value); };
-$('#play').onclick = () => { startAudio(); startMatch({ mode: $('#mode').value, p0: ORDER[menuPick], p1: $('#opp').value, venue: $('#venue').value, skill: +$('#skill').value, games: +$('#len').value }); $('#play').blur(); };
+$('#prev').onclick = () => { startAudio(); sfx.ui(); showPick(-1); }; $('#next').onclick = () => { startAudio(); sfx.ui(); showPick(1); }; $('#venue').onchange = () => showPick(0);
+$('#play').onclick = () => { startAudio(); const o = { mode: $('#mode').value, p0: ORDER[menuPick], p1: $('#opp').value, venue: $('#venue').value, skill: +$('#skill').value, games: +$('#len').value }; $('#play').blur(); need([o.p0, o.p1], o.venue, () => startMatch(o)); };
 $('#again').onclick = () => { if (mode === 'over') startMatch({ ...cfg, seed: undefined }); else setPause(false); $('#again').blur(); }; $('#quit').onclick = () => { paused = false; menu(); }; $('#pause').onclick = () => setPause(true);
 $('#mode').onchange = keysHelp; function keysHelp() { $('#keys').innerHTML = touch ? 'Left stick moves and aims. Hold a shot button early to charge; let the stick choose the corner. Tap to toss, tap again to serve.' : $('#mode').value === 'two' ? 'Near player: <b>WASD</b>, <b>F</b> topspin, <b>G</b> slice, <b>H</b> lob. Far player: <b>arrows</b>, <b>,</b> <b>.</b> <b>/</b>. Two gamepads also work.' : '<b>WASD</b> or arrows move and aim. <b>J</b> topspin, <b>K</b> slice, <b>L</b> lob. Hold early to charge. Press once to toss, again to serve. Gamepads work too.'; }
 
-if (Q.has('t')) window.dbg = { advance: (d) => advance(d), get replay() { return replay; }, get mode() { return mode; }, get players() { return players; }, get anims() { return anims; }, get cur() { return cur; }, get world() { return world; }, scene, camera, renderer, get snap() { return snap; } };
+if (Q.has('t')) window.dbg = { advance: (d) => advance(d), get replay() { return replay; }, get mode() { return mode; }, get players() { return players; }, get anims() { return anims; }, get cur() { return cur; }, get world() { return world; }, scene, camera, renderer, post, get snap() { return snap; } };
 function aimCam() { if (!Q.has('cam')) return; const [i, ...c] = Q.get('cam').split(',').map(Number), s = i < 0 ? V() : V(snap[i].x, 0, snap[i].z); camera.position.set(s.x + c[0], c[1], s.z + c[2]); camera.lookAt(s.x + (c[5] ?? 0), c[3], s.z + (c[6] ?? 0)); camera.fov = c[4]; camera.updateProjectionMatrix(); }
 
 // ---- frame ----------------------------------------------------------------------------------
@@ -208,17 +221,18 @@ function hudFrame(dt) {
   const inc = human[0] && cur[17] && cur[19] === 1 && cur[20] === 0 && cur[23] > 0; spot.material.opacity += ((inc ? 0.5 : 0) - spot.material.opacity) * Math.min(1, dt * 12); if (inc) spot.position.set(cur[22], 0.012, cur[23]);
 }
 function frame(ms) {
-  requestAnimationFrame(frame); const dt = Math.min(0.05, (ms - lastT) / 1000 || 0.016); lastT = ms; advance(dt); post.render(time);
+  requestAnimationFrame(frame); if (mode === 'stuck') return; const dt = Math.min(0.05, (ms - lastT) / 1000 || 0.016); lastT = ms; advance(dt); post.render(time);
   if (document.hidden || Q.has('q')) return; if (dt > 0.024) { slow++; good = 0; } else if (++good > 60) slow = Math.max(0, slow - 1), good = 0; // step quality down until it runs smoothly
   if (slow > 45) { slow = 0; if (pr > 1) { pr = Math.max(1, pr * 0.75); resize(); } else if (!lite) { lite = true; world.lite(); } else if (post.ao.enabled) post.ao.enabled = false; else if (pr > 0.65) { pr *= 0.85; resize(); } }
 }
 
 (async () => {
-  progress(0.05, 'Rolling the court'); const wasm = await WebAssembly.instantiate(await (await fetch('assets/tennis.wasm')).arrayBuffer(), { wasi_snapshot_preview1: new Proxy({}, { get: () => () => 0 }) }); sim = wasm.instance.exports; sim._initialize?.(); view = new Float32Array(sim.memory.buffer, sim.tn_view(), 160);
+  starting(!hi); progress(0.05, 'Rolling the court'); const wasm = await WebAssembly.instantiate(await (await fetch('assets/tennis.wasm')).arrayBuffer(), { wasi_snapshot_preview1: new Proxy({}, { get: () => () => 0 }) }); sim = wasm.instance.exports; sim._initialize?.(); view = new Float32Array(sim.memory.buffer, sim.tn_view(), 160);
   [roster, motion] = await Promise.all(['roster', 'motion'].map(async (n) => (await fetch(`assets/${n}.json`)).json())); progress(0.2, 'Players are warming up');
-  const arenaJob = loadArena(); let n = 0; await Promise.all(ORDER.map(async (id) => { chars[id] = await loadCharacter(id, roster); progress(0.2 + ++n * 0.16); }));
-  progress(0.88, 'Letting the crowd in'); await new Promise((r) => setTimeout(r, 30)); arena = await arenaJob;
   keysHelp(); if (Q.has('venue')) $('#venue').value = Q.get('venue');
+  const first = Q.has('t') ? (Q.get('p') ?? 'velasco,arato').split(',') : [ORDER[0]]; let n = 0; const up = (p) => p.then(() => progress(0.2 + ++n * 0.65 / (first.length + 2)));
+  await Promise.all([up(loadArena().then((a) => { arena = a; })).then(() => up(getVenue($('#venue').value))), ...first.map((id) => up(getChar(id)))]);
+  progress(0.9, 'Letting the crowd in'); await new Promise((r) => setTimeout(r, 30));
   if (Q.has('t')) { // reproducible stills for review: ?t=seconds&p=a,b&venue=clay&seed=3
     const [p0, p1] = (Q.get('p') ?? 'velasco,arato').split(','); if (Q.get('t') === 'menu') { menuPick = ORDER.indexOf(p0); menu(); for (let i = 0; i < 90; i++) advance(1 / 60); } else { startMatch({ mode: Q.get('mode') ?? 'demo', p0, p1, venue: Q.get('venue') ?? 'clay', skill: 0.7, games: 2, seed: +(Q.get('seed') ?? 3) }); const N = +Q.get('t') * 60; for (let i = 0; i < N; i++) advance(1 / 60); }
     if (Q.has('strip')) { // contact sheet: strip=count,seconds between frames; cam follows the chosen player
@@ -227,7 +241,8 @@ function frame(ms) {
       document.body.replaceChildren(sheet); sheet.style.cssText = 'position:static;width:auto;height:auto'; document.body.style.cssText = document.documentElement.style.cssText = 'height:auto;overflow:visible'; document.title = 'ready'; return;
     }
     aimCam();
-    $('#load').remove(); $('#cut').style.opacity = 0; post.render(1); document.title = 'ready'; return;
+    $('#load').hidden = true; $('#cut').style.opacity = 0; post.render(1); document.title = 'ready'; return;
   }
-  menu(); requestAnimationFrame(frame); progress(1); $('#load').style.opacity = 0; setTimeout(() => $('#load').remove(), 650);
-})().catch((e) => { console.error(e); $('#loadmsg').textContent = `Could not start: ${e.message}`; });
+  menu(); requestAnimationFrame(frame); progress(1); $('#load').style.opacity = 0; setTimeout(() => { if (mode !== 'stuck') $('#load').hidden = true; }, 650); watch();
+  if (hi) for (const id of ORDER) { await getChar(id).catch(() => {}); await new Promise((r) => setTimeout(r, 300)); } // the rest quietly, while the menu is up
+})().catch(failed);
