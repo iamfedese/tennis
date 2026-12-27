@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -179,10 +180,43 @@ static void servePower() {
         return s.phase == PointPhase::Rally;
     };
     float good, late;
-    CHECK(serve(0.90f, good));
-    serve(1.07f, late);
+    CHECK(serve(1.02f, good));
+    serve(1.09f, late);
+    CHECK(good > late + 6);
+    serve(0.80f, late);
     CHECK(good > late + 6);
     CHECK(good > 40 && good < 60);
+}
+
+// However badly the swing is timed, the ball is met where a body can reach it.
+static void serveHeight() {
+    puts("every serve is struck at a height a player can reach");
+    float lo = 9, hi = 0;
+    int struck = 0;
+    for (float at = 0.54f; at < 1.12f; at += 0.02f) {
+        MatchConfig c = aiMatch(7);
+        c.ai[0] = c.ai[1] = 0;
+        MatchState s;
+        initMatch(s, c);
+        const int sv = s.score.server;
+        PlayerInput in[2];
+        while (s.pl[sv].phase != PlayerPhase::ServeReady) step(s, in);
+        for (int k = 0; k < 60; ++k) step(s, in);
+        in[sv].buttons = kBtnTopspin;
+        step(s, in);
+        in[sv].buttons = 0;
+        while (s.pl[sv].phaseT < at) step(s, in);
+        in[sv].buttons = kBtnTopspin;
+        float y = 0;
+        for (int k = 0; k < 90 && !s.hitCount; ++k) y = s.ball.p.y, step(s, in);
+        if (!s.hitCount) continue;
+        ++struck;
+        lo = std::min(lo, y);
+        hi = std::max(hi, y);
+    }
+    printf("  %d struck, between %.2f and %.2f m\n", struck, lo, hi);
+    CHECK(struck > 25);
+    CHECK(lo > 2.35f && hi < 2.85f);
 }
 
 // Early, set and charged must beat late and stretched: the promise the whole game makes.
@@ -213,7 +247,7 @@ static void positioning() {
 }
 
 int main() {
-    determinism(); rollback(); shots(); spin(); scoring(); sane(); servePower(); positioning();
+    determinism(); rollback(); shots(); spin(); scoring(); sane(); servePower(); serveHeight(); positioning();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

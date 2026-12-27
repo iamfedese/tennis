@@ -16,8 +16,10 @@ constexpr float kFullCharge = 0.55f; // seconds planted for a full-power shot
 constexpr float kFollow = 0.30f;
 constexpr float kGetUp = 0.75f;
 constexpr float kTossRelease = 0.30f;
-constexpr float kServeIdeal = 0.90f; // best moment to trigger the serve: just after the ball peaks
-constexpr float kServeWindow = 0.24f;
+constexpr float kServeIdeal = 1.02f; // best moment to trigger the serve: as the ball starts to drop
+constexpr float kServeEarly = 0.26f, kServeLate = 0.13f;
+constexpr float kServeHigh = 2.78f, kServeLow = 2.45f; // a player can only meet the ball in this band
+constexpr float kServeMinLag = 0.17f;
 constexpr float kServeLag = 0.22f;   // trigger to contact
 constexpr float kRunBase = 3.95f, kRunStat = 1.1f;  // m/s
 constexpr float kHeat = 0.020f;      // pace gained per shot as a rally builds...
@@ -371,9 +373,15 @@ void servePositions(const MatchState& s, float out[2][2]) {
     const int sv = s.score.server, rc = 1 - sv;
     const float right = deuceCourt(s.score) ? 1.f : -1.f;
     out[sv][0] = side(sv) * right * 0.95f;
-    out[sv][1] = side(sv) * (kHalfLength + 0.30f);
+    out[sv][1] = side(sv) * (kHalfLength + 0.46f);
     out[rc][0] = side(rc) * right * 3.1f;
     out[rc][1] = side(rc) * (kHalfLength + 1.2f);
+}
+
+// Is there still time to swing at the toss?
+bool fallable(const Ball& b) {
+    const float t = kServeMinLag;
+    return !b.held && b.p.y + b.v.y * t - 0.5f * kGravity * t * t > kServeLow - 0.06f;
 }
 
 void beginCommit(Player& p, const Intercept& ic, bool dive) {
@@ -440,8 +448,8 @@ void updatePlayer(MatchState& s, int i, const PlayerInput& in) {
             Ball& b = s.ball;
             if (b.held && p.phaseT >= kTossRelease) {
                 b.held = 0;
-                b.p = {p.p.x + sd * 0.14f, 1.92f, p.p.z - sd * 0.42f};
-                b.v = {0, 5.15f, 0};
+                b.p = {p.p.x + sd * 0.14f, 1.90f, p.p.z - sd * 0.44f};
+                b.v = {0, 5.4f, -sd * 0.12f};
                 b.w = {};
             }
             if (p.timeToContact > 0) {
@@ -452,13 +460,16 @@ void updatePlayer(MatchState& s, int i, const PlayerInput& in) {
                 }
                 return;
             }
-            const uint8_t trig = p.phaseT > 0.52f ? uint8_t(pressed | released) : uint8_t(0);
+            const uint8_t trig = p.phaseT > 0.52f && fallable(b) ? uint8_t(pressed | released) : uint8_t(0);
             if (trig) {
                 if (pressed) p.button = pick(pressed);
-                p.quality = 1.f - clampf(absf(p.phaseT - kServeIdeal) / kServeWindow, 0.f, 1.f);
-                if (absf(p.phaseT - kServeIdeal) < 0.035f) p.quality = 1.f;
-                p.timeToContact = kServeLag;
-            } else if (p.phaseT > kServeIdeal + kServeWindow + 0.12f) {  // let it drop, go again
+                const float off = p.phaseT - kServeIdeal;
+                p.quality = 1.f - clampf(off < 0 ? -off / kServeEarly : off / kServeLate, 0.f, 1.f);
+                if (absf(off) < 0.035f) p.quality = 1.f;
+                // Swing so that racket and ball meet inside the reachable band: wait for a high toss, hurry for a low one.
+                const auto fallsTo = [&](float y) { return (b.v.y + std::sqrt(maxf(0.f, b.v.y * b.v.y + 2 * kGravity * (b.p.y - y)))) / kGravity; };
+                p.timeToContact = maxf(kServeMinLag, clampf(kServeLag, fallsTo(kServeHigh), maxf(fallsTo(kServeHigh), fallsTo(kServeLow))));
+            } else if (b.v.y < 0 && b.p.y < 1.3f) {  // let it drop, catch it, go again
                 b.held = 1;
                 b.v = {};
                 setPhase(p, PlayerPhase::ServeReady);
@@ -787,7 +798,7 @@ PlayerInput aiInput(MatchState& s, int i) {
             const float u = s.rng.unit();
             p.aiButton = second ? kBtnLob : (u < 0.62f ? kBtnTopspin : u < 0.85f ? kBtnSlice : kBtnLob);
             p.aiAimX = (s.rng.unit() < 0.5f ? -1.f : 1.f) * lerpf(0.35f, 0.95f, ai.aggression) * (second ? 0.4f : 1.f);
-            p.aiReact = kServeIdeal + s.rng.bell() * lerpf(0.34f, 0.20f, ai.skill);
+            p.aiReact = minf(kServeIdeal + 0.085f, kServeIdeal + s.rng.bell() * lerpf(0.30f, 0.18f, ai.skill));
             out.buttons = p.aiButton;
         }
         return out;

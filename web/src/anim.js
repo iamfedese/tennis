@@ -27,7 +27,10 @@ export const GRIP_TO_SWEET = 0.48;
 //  t: seconds from contact | hy/cy: hip and chest yaw (+ right) | ln: forward lean | sd: lean left
 //  dr: hip drop | hop: feet off the ground | h: racket hand | y: racket direction | n: palm normal | l: free hand
 // h/y at contact are solved from the ball. 'C' positions are relative to the ball.
-const K = (t, hy, cy, ln, sd, dr, hop, h, y, n, l, rel = 0) => ({ t, hy, cy, ln, sd, dr, hop, h, y, n, l, rel });
+//  x: extras. px/pz: hips right/front of the feet's centre | hp: extra pelvis pitch | e: where the racket elbow points
+//     L, R: feet as [right, front, turned out to the right, up, heel lift in rad] | fw: 1 = feet follow exactly (in the air), 0 = they step there
+const FEET = { L: [-0.2, 0.05, 0, 0, 0], R: [0.2, 0.05, 0, 0, 0] };
+const K = (t, hy, cy, ln, sd, dr, hop, h, y, n, l, rel = 0, x = {}) => ({ t, hy, cy, ln, sd, dr, hop, h, y, n, l, rel, px: 0, pz: 0, hp: 0, fw: 0, ...FEET, ...x });
 const STROKES = {
   forehand: { two: 0, prep: 0.62, end: 0.72, keys: [
     K(-0.62, 25, 52, 10, 0, 0.07, 0, [0.34, 1.22, 0.22], [-0.05, 0.92, 0.2], [0.35, 0.1, 0.9], [0.12, 1.26, 0.42]),
@@ -76,39 +79,54 @@ const STROKES = {
     K(0, -8, -26, 15, -2, 0.15, 0, null, [-0.80, 0.56, 0.12], [0.0, -0.12, -1], [-0.46, 1.2, -0.1]),
     K(0.12, -4, -18, 14, -2, 0.13, 0, [0.44, -0.38, 0.24], [-0.62, 0.62, 0.42], [0.2, -0.2, -0.95], [-0.5, 1.15, -0.14], 2),
   ] },
-  overhead: { two: 0, prep: 0.45, end: 0.75, keys: [
-    K(-0.45, 45, 70, -4, -4, 0.10, 0, [0.46, 1.42, 0.04], [0.0, 0.98, 0.1], [0.6, 0.0, 0.8], [-0.02, 1.86, 0.44]),
-    K(-0.24, 52, 82, -10, -10, 0.17, 0, [0.46, 1.60, -0.14], [-0.12, 0.96, 0.12], [0.75, 0.1, 0.6], [-0.06, 2.02, 0.36]),
-    K(-0.11, 30, 48, -10, 2, 0.02, 0.05, [0.34, 1.78, -0.12], [0.12, -0.88, -0.38], [0.85, 0.2, -0.3], [-0.12, 1.72, 0.42]),
-    K(-0.04, 10, 18, 0, 12, -0.03, 0.12, [0.10, -0.46, -0.24], [0.38, 0.30, -0.86], [0.9, 0.0, 0.4], [-0.16, 1.40, 0.36], 2),
-    K(0, -2, -4, 9, 17, -0.04, 0.15, null, [0.05, 0.98, 0.16], [0.05, -0.12, 1], [-0.16, 1.24, 0.26]),
-    K(0.07, -14, -24, 20, 13, 0, 0.10, [-0.02, -0.72, 0.38], [-0.10, 0.12, 1], [-0.7, -0.7, 0.1], [-0.14, 1.16, 0.18], 2),
-    K(0.20, -30, -48, 32, 4, 0.08, 0, [-0.22, 1.02, 0.52], [-0.42, -0.80, 0.25], [-0.75, 0.2, -0.6], [-0.16, 1.10, 0.10]),
-    K(0.42, -28, -42, 24, 0, 0.10, 0, [-0.28, 1.00, 0.34], [-0.60, -0.55, -0.4], [-0.6, 0.5, -0.6], [-0.2, 1.05, 0.14]),
-  ] },
 };
-// Serve: time from the start of the toss, up to the trophy pose; then 'overhead' takes over.
-const TOSS = [
-  K(0.0, 52, 66, 8, 0, 0.02, 0, [0.16, 1.02, 0.42], [-0.05, 0.45, 0.88], [0.9, 0.1, 0.0], [0.06, 1.06, 0.48]),
-  K(0.14, 54, 72, 10, 0, 0.04, 0, [0.30, 0.86, 0.22], [0.30, -0.50, 0.75], [0.8, 0.3, 0.2], [0.06, 1.12, 0.50]),
-  K(0.30, 58, 84, 2, -3, 0.06, 0, [0.62, 1.02, -0.20], [0.62, -0.40, -0.55], [0.6, 0.6, 0.3], [0.14, 1.92, 0.42]),
-  K(0.52, 58, 90, -8, -8, 0.12, 0, [0.60, 1.40, -0.26], [0.35, 0.75, -0.40], [0.7, 0.3, 0.5], [0.0, 2.08, 0.32]),
-  K(0.72, 56, 86, -12, -12, 0.18, 0, [0.48, 1.58, -0.16], [-0.08, 0.96, 0.14], [0.75, 0.1, 0.6], [-0.04, 2.08, 0.30]),
+// The serve, choreographed whole: weight back, forward under the toss, knees, racket drop, up through the ball, land inside the court.
+const SL = [0.03, 0.24, 48, 0, 0], SR = [0.05, -0.23, 88, 0, 0];
+const TROPHY = [64, 92, -7, -19, 0.21, 0, [0.52, 1.52, -0.24], [-0.10, 0.93, 0.32], [0.75, 0.1, 0.6], [-0.03, 2.03, 0.40], 0];
+const TOSS = [ // time from the start of the toss
+  K(0.0, 60, 74, 9, -2, 0.035, 0, [0.16, 1.05, 0.42], [-0.08, 0.40, 0.90], [0.9, 0.1, 0.0], [0.06, 1.10, 0.48], 0, { pz: 0.01, L: SL, R: SR }),
+  K(0.16, 61, 78, 13, -3, 0.055, 0, [0.30, 0.86, 0.24], [0.20, -0.52, 0.82], [0.9, 0.2, 0.1], [0.10, 0.96, 0.52], 0, { pz: -0.07, L: [0.03, 0.24, 48, 0, -0.12], R: SR }),
+  K(0.32, 64, 84, 3, -6, 0.06, 0, [0.52, 0.92, -0.12], [0.50, -0.60, -0.62], [0.8, 0.5, 0.2], [0.13, 1.88, 0.46], 0, { pz: -0.02, L: SL, R: SR }),
+  K(0.58, 66, 92, -4, -13, 0.12, 0, [0.62, 1.30, -0.28], [0.42, 0.62, -0.66], [0.7, 0.3, 0.5], [0.02, 2.06, 0.42], 0, { pz: 0.08, L: SL, R: SR, e: [0.5, -0.3, -0.5] }),
+  K(0.90, ...TROPHY, { pz: 0.17, L: SL, R: [0.05, -0.23, 88, 0, 0.22], e: [0.5, -0.1, -0.7] }),
 ];
+STROKES.serve = { two: 0, prep: 0.24, end: 0.95, keys: [ // time from contact
+  K(-0.26, ...TROPHY, { pz: 0.17, L: SL, R: [0.05, -0.23, 88, 0, 0.22], e: [0.5, -0.1, -0.7] }),
+  K(-0.15, 42, 66, -9, -8, 0.08, 0, [0.40, 1.74, -0.16], [0.10, -0.88, -0.46], [0.85, 0.3, -0.2], [-0.08, 1.84, 0.46], 0, { pz: 0.25, fw: 0, L: [0.03, 0.24, 46, 0, 0.12], R: [0.05, -0.22, 80, 0, 0.55], e: [0.7, 0.6, -0.1] }),
+  K(-0.075, 22, 34, -2, 12, -0.03, 0.05, [0.16, -0.66, -0.26], [0.26, -0.52, -0.82], [0.9, 0.1, 0.3], [-0.16, 1.44, 0.40], 2, { pz: 0.32, fw: 1, L: [0.03, 0.26, 40, 0.03, 0.75], R: [0.07, -0.14, 66, 0.04, 0.95], e: [0.9, 0.5, 0.3] }),
+  K(0, 8, 6, 11, 25, -0.03, 0.15, null, [0.04, 0.98, 0.19], [0.05, -0.12, 1], [-0.10, 1.20, 0.26], 0, { pz: 0.38, fw: 1, L: [0.02, 0.32, 30, 0.13, 0.7], R: [0.12, -0.10, 50, 0.16, 1.0], e: [0.8, 0.3, 0.6] }),
+  K(0.07, -4, -18, 25, 22, -0.01, 0.12, [0.0, -0.66, 0.36], [-0.04, 0.34, 0.94], [-0.85, -0.45, 0.1], [-0.08, 1.12, 0.20], 2, { pz: 0.44, fw: 1, L: [0.01, 0.44, 22, 0.09, 0.45], R: [0.15, -0.16, 42, 0.26, 1.1], e: [0.7, 0.5, 0.3] }),
+  K(0.18, -18, -40, 40, 8, 0.10, 0, [-0.12, 1.00, 0.86], [-0.34, -0.62, 0.70], [-0.75, 0.2, -0.6], [-0.10, 1.08, 0.14], 0, { pz: 0.54, hp: 6, fw: 1, L: [0.0, 0.62, 14, 0, 0.0], R: [0.18, -0.22, 32, 0.40, 1.2] }),
+  K(0.32, -24, -48, 38, 2, 0.13, 0, [-0.36, 0.80, 0.70], [-0.60, -0.70, -0.25], [-0.6, 0.5, -0.6], [-0.14, 1.08, 0.24], 0, { pz: 0.58, hp: 6, fw: 1, L: [0.0, 0.62, 12, 0, 0.0], R: [0.22, 0.06, 20, 0.28, 0.9] }),
+  K(0.56, -10, -22, 24, 0, 0.09, 0, [-0.10, 0.92, 0.80], [-0.45, 0.20, 0.60], [-0.4, 0.4, -0.4], [-0.16, 1.04, 0.62], 0, { pz: 0.62, fw: 1, L: [-0.04, 0.60, 8, 0, 0.1], R: [0.24, 0.72, 4, 0, 0] }),
+] };
+STROKES.overhead = { two: 0, prep: 0.45, end: 0.75, keys: [
+  K(-0.45, 45, 70, -2, -6, 0.10, 0, [0.46, 1.42, 0.04], [0.0, 0.98, 0.1], [0.6, 0.0, 0.8], [-0.02, 1.86, 0.44], 0, { pz: -0.04, e: [0.5, -0.1, -0.7] }),
+  ...STROKES.serve.keys.map((k) => ({ ...k, fw: 0, pz: k.pz * 0.35, ...(k.t < -0.2 ? { dr: 0.13, sd: -12 } : {}) })),
+] };
+// Weight transfer for the strokes off the ground: [right, front] of the hips at every key.
+for (const [n, w] of Object.entries({
+  forehand: [[0.02, -0.02], [0.08, -0.07], [0.07, -0.03], [0.01, 0.05], [-0.02, 0.10], [-0.05, 0.13], [-0.07, 0.13], [-0.05, 0.09]],
+  backhand: [[-0.02, -0.02], [-0.08, -0.07], [-0.07, -0.03], [-0.01, 0.05], [0.02, 0.10], [0.04, 0.13], [0.06, 0.13], [0.05, 0.09]],
+  slice: [[-0.03, 0], [-0.08, -0.05], [-0.04, 0.05], [0.0, 0.12], [0.03, 0.17], [0.03, 0.14]],
+  sliceFh: [[0.03, 0], [0.07, -0.05], [0.0, 0.10], [-0.02, 0.15], [-0.03, 0.12]],
+  volleyFh: [[0.02, 0], [0.04, 0.03], [0.0, 0.12], [-0.02, 0.14]], volleyBh: [[-0.02, 0], [-0.04, 0.03], [0.0, 0.12], [0.02, 0.14]],
+})) STROKES[n].keys.forEach((k, i) => { [k.px, k.pz] = w[i]; });
 const READY = K(0, 0, 0, 20, 0, 0.095, 0, [0.10, 1.00, 0.40], [-0.34, 0.62, 0.68], [0.45, 0.1, 0.4], null);
 const CARRY = K(0, 0, 0, 4, 0, 0.0, 0, [0.26, 0.84, 0.18], [0.05, -0.35, 0.92], [-0.9, 0.1, 0.0], [-0.26, 0.86, 0.10]);
 const PREP_SERVE = TOSS[0];
+const eul = (yw, pitch, roll) => Q().setFromEuler(new THREE.Euler(pitch * D2R, yw, -roll * D2R, 'YXZ'));
 const JOY = [K(0, 0, 10, -2, 0, 0.02, 0, [0.34, 1.90, 0.16], [0.1, 0.98, 0.1], [0, 0, 1], [-0.24, 1.42, 0.34]),
   K(0.5, 0, -6, 12, 0, 0.10, 0, [0.30, 1.22, 0.36], [0.1, 0.8, 0.5], [0.3, 0, 0.9], [-0.18, 1.46, 0.36])];
 const SAD = K(0, 0, 8, 20, 2, 0.02, 0, [0.24, 0.80, 0.16], [0.0, -0.75, 0.6], [-0.9, 0.1, 0.0], [-0.24, 0.84, 0.08]);
 
-const NUM = ['hy', 'cy', 'ln', 'sd', 'dr', 'hop'];
+const NUM = ['hy', 'cy', 'ln', 'sd', 'dr', 'hop', 'px', 'pz', 'hp', 'fw'], VEC = ['h', 'l', 'e'], FT = ['L', 'R'];
 class Pose {
-  constructor() { for (const k of NUM) this[k] = 0; this.h = V(); this.y = V(0, 1, 0); this.n = V(0, 0, 1); this.l = V(); this.two = 1; }
-  copy(p) { for (const k of NUM) this[k] = p[k]; this.h.copy(p.h); this.y.copy(p.y); this.n.copy(p.n); this.l.copy(p.l); this.two = p.two; return this; }
+  constructor() { for (const k of NUM) this[k] = 0; this.h = V(); this.y = V(0, 1, 0); this.n = V(0, 0, 1); this.l = V(); this.e = V(); this.L = [...FEET.L]; this.R = [...FEET.R]; this.two = 1; }
+  copy(p) { for (const k of NUM) this[k] = p[k]; this.h.copy(p.h); this.y.copy(p.y); this.n.copy(p.n); this.l.copy(p.l); this.e.copy(p.e); for (const f of FT) for (let i = 0; i < 5; i++) this[f][i] = p[f][i]; this.two = p.two; return this; }
   mix(p, t) {
     for (const k of NUM) this[k] += (p[k] - this[k]) * t;
-    this.h.lerp(p.h, t); this.l.lerp(p.l, t); this.two += (p.two - this.two) * t;
+    for (const v of VEC) this[v].lerp(p[v], t); for (const f of FT) for (let i = 0; i < 5; i++) this[f][i] += (p[f][i] - this[f][i]) * t; this.two += (p.two - this.two) * t;
     basis(this.y, this.n, q1); basis(p.y, p.n, q2); q1.slerp(q2, t);
     this.y.set(0, 1, 0).applyQuaternion(q1); this.n.set(0, 0, 1).applyQuaternion(q1);
     return this;
@@ -123,6 +141,9 @@ class Pose {
     else r(k.h, this.h).multiplyScalar(s);
     this.two = k.l ? 0 : two;
     if (k.l) r(k.l, this.l).multiplyScalar(s); else this.l.copy(this.h);
+    if (k.e) r(k.e, this.e); else this.e.set(0, 0, 0);
+    this.px *= s; this.pz *= s;
+    for (const f of FT) for (let i = 0; i < 5; i++) this[f][i] = k[f][i];
     return this;
   }
 }
@@ -141,7 +162,9 @@ function sampleKeys(keys, t, C, s, two, out) {
   const t0 = Math.max(k2.t - k0.t, 1e-3), t3 = Math.max(k3.t - k1.t, 1e-3);
   const f = (a, b, c, d) => b * w1 + c * w2 + (c - a) / t0 * g1 + (d - b) / t3 * g2;
   for (const k of NUM) out[k] = f(pa[k], pb[k], pc[k], pd[k]);
-  for (const k of ['h', 'l']) out[k].set(f(pa[k].x, pb[k].x, pc[k].x, pd[k].x), f(pa[k].y, pb[k].y, pc[k].y, pd[k].y), f(pa[k].z, pb[k].z, pc[k].z, pd[k].z));
+  for (const q of FT) for (let i = 0; i < 5; i++) out[q][i] = f(pa[q][i], pb[q][i], pc[q][i], pd[q][i]);
+  out.fw = clamp(out.fw, 0, 1);
+  for (const k of VEC) out[k].set(f(pa[k].x, pb[k].x, pc[k].x, pd[k].x), f(pa[k].y, pb[k].y, pc[k].y, pd[k].y), f(pa[k].z, pb[k].z, pc[k].z, pd[k].z));
   out.two = pb.two + (pc.two - pb.two) * u;
   basis(pb.y, pb.n, q1); basis(pc.y, pc.n, q2); q1.slerp(q2, u < 0.5 && k2.t <= 0 ? u * u * (3 - 2 * u) * 0.5 + u * 0.5 : u);
   out.y.set(0, 1, 0).applyQuaternion(q1); out.n.set(0, 0, 1).applyQuaternion(q1);
@@ -152,6 +175,8 @@ function sampleKeys(keys, t, C, s, two, out) {
 const SPINE = ['Spine', 'Spine1', 'Spine2'];
 const LIMBS = { LeftArm: ['LeftArm', 'LeftForeArm', 'LeftHand'], RightArm: ['RightArm', 'RightForeArm', 'RightHand'],
   LeftLeg: ['LeftUpLeg', 'LeftLeg', 'LeftFoot'], RightLeg: ['RightUpLeg', 'RightLeg', 'RightFoot'] };
+
+const SHy = (a) => a.shift.y * a.reachW;
 
 export class Animator {
   constructor(char, motion) {
@@ -261,6 +286,53 @@ export class Animator {
     if (blend >= 1) { this.W[a].copy(Wa); this.W[b].copy(Wb); } else { this.W[a].slerp(Wa, blend); this.W[b].slerp(Wb, blend); }
   }
 
+  spineFk() {
+    const { W } = this;
+    for (const n of ['Spine', 'Spine1', 'Spine2', 'LeftShoulder', 'RightShoulder', 'Neck']) this.fk(n);
+    W.LeftShoulder.copy(W.Spine2); W.RightShoulder.copy(W.Spine2); this.fk('LeftArm'); this.fk('RightArm');
+  }
+
+  // collarbone and shoulder blade follow the arm: about a third of the way up, much less down
+  clavicle(sd, T, w) {
+    const { W, P } = this, S = P[sd + 'Shoulder'], A = P[sd + 'Arm'];
+    const from = A.clone().sub(S).normalize(), to = T.clone().sub(A).normalize();
+    const up = to.dot(v1.set(0, 1, 0).applyQuaternion(W.Spine2));
+    to.lerp(from, up > 0 ? 0.62 : 0.86).normalize();
+    W[sd + 'Shoulder'].premultiply(Q().slerp(Q().setFromUnitVectors(from, to), w)); this.fk(sd + 'Arm');
+  }
+
+  // The forearm rolls with the hand: half of the wrist's twist belongs to the bones below the elbow.
+  twist(sd) {
+    const { W } = this, fore = W[sd + 'ForeArm'], ax = this.rest[sd + 'Hand'].clone().sub(this.rest[sd + 'ForeArm']).normalize();
+    const d = fore.clone().invert().multiply(W[sd + 'Hand']); if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+    const a = 2 * Math.atan2(d.x * ax.x + d.y * ax.y + d.z * ax.z, d.w);
+    const roll = this.B[sd + 'ForeArmRoll'];
+    if (roll) { fore.multiply(Q().setFromAxisAngle(ax, a * 0.12)); roll.quaternion.setFromAxisAngle(ax, clamp(a * 0.82, -2.2, 2.2)); } else fore.multiply(Q().setFromAxisAngle(ax, a * 0.4));
+  }
+
+  // Where must the hips be for the arm to meet the ball comfortably? Solved once for the moment of contact, then eased in and out.
+  reach(mode) {
+    const t = this.strokeT;
+    this.shift ??= V(); this.reachC ??= V(9, 9, 9);
+    if (!this.stroke || (mode !== 'stroke' && mode !== 'swing')) { this.reachW = 0; this.reachC.set(9, 9, 9); return; }
+    const serve = this.stroke === 'serve';
+    this.reachW = smooth(serve ? -0.2 : -0.36, -0.015, t) * (1 - smooth(0.05, serve ? 0.3 : 0.5, t));
+    if (this.reachC.distanceTo(this.C) < 0.004 && this.reachS === this.stroke) return;
+    this.reachC.copy(this.C); this.reachS = this.stroke;
+    const { W, P } = this, S = STROKES[this.stroke], p = sampleKeys(S.keys, 0, this.C, this.scale, S.two, this.probe ??= new Pose());
+    const arm = this.limb.RightArm.a + this.limb.RightArm.b, RH = this.hand.Right;
+    const wrist = p.h.clone().sub(RH.grip.clone().applyQuaternion(basis(p.y, p.n).multiply(RH.frame)));
+    const base = V(p.px, this.rest.Hips.y - 0.015 - p.dr * this.scale + p.hop * this.scale, p.pz), sh = this.shift.set(0, 0, 0);
+    W.Hips.copy(eul(-p.hy * D2R, p.ln * 0.42 + p.hp, p.sd * 0.3)); const chest = eul(-p.cy * D2R, p.ln, p.sd);
+    SPINE.forEach((n, i) => W[n].copy(W.Hips).slerp(chest, [0.3, 0.68, 1][i]));
+    for (let i = 0; i < 5; i++) {
+      P.Hips.copy(base).add(sh); this.spineFk(); this.clavicle('Right', wrist, 1);
+      const d = v1.copy(wrist).sub(P.RightArm), len = d.length(), far = len - arm * (serve ? 0.985 : 0.955), near = arm * (serve ? 0.93 : 0.8) - len;
+      if (far > 0) sh.addScaledVector(d, far / len); else if (near > 0) sh.addScaledVector(d, -near / len); else break;
+      sh.y = clamp(sh.y, -0.34, 0.26); const h = Math.hypot(sh.x, sh.z); if (h > 0.5) { sh.x *= 0.5 / h; sh.z *= 0.5 / h; }
+    }
+  }
+
   fk(name) {
     const p = this.parent[name];
     if (p) this.P[name].copy(this.off[name]).applyQuaternion(this.W[p]).add(this.P[p]);
@@ -294,9 +366,8 @@ export class Animator {
       sampleKeys(S.keys, Math.max(-s.ttc, -S.prep), this.C, scale, S.two, tgt);
       this.strokeT = -s.ttc;
     } else if (s.phase === 'Toss') {
-      mode = 'toss';
-      if (s.ttc > 0) { this.stroke = 'overhead'; toModel(s.serveContact ?? ball, this.C); this.strokeT = -s.ttc; sampleKeys(STROKES.overhead.keys, Math.max(-s.ttc, -0.24), this.C, scale, 0, tgt); }
-      else sampleKeys(TOSS, s.phaseT, this.C, scale, 0, tgt);
+      if (s.ttc > 0) { mode = 'swing'; this.stroke = 'serve'; toModel(s.serveContact ?? ball, this.C); this.strokeT = -s.ttc; sampleKeys(STROKES.serve.keys, -s.ttc, this.C, scale, 0, tgt); }
+      else { mode = 'toss'; this.stroke = null; sampleKeys(TOSS, s.phaseT, this.C, scale, 0, tgt); const gone = smooth(1.17, 1.46, s.phaseT); if (gone > 0) tgt.mix(pa.key(PREP_SERVE, this.C, scale, 0), gone); }
     } else if (this.stroke && this.strokeT < STROKES[this.stroke].end) {
       mode = 'stroke';
       const S = STROKES[this.stroke], last = S.keys[S.keys.length - 1].t;
@@ -318,15 +389,17 @@ export class Animator {
     }
     if (mode !== this.mode) {
       this.from.copy(this.pose); this.blend = 0;
-      const quick = mode === 'stroke' && this.mode === 'toss';
-      this.blendDur = quick ? 0.001 : mode === 'stroke' ? clamp(s.ttc * 0.45, 0.05, 0.2) : mode === 'toss' ? 0.12 : 0.28;
+      const quick = mode === 'stroke' && this.mode === 'swing';
+      this.blendDur = quick ? 0.001 : mode === 'stroke' ? clamp(s.ttc * 0.45, 0.05, 0.2) : mode === 'swing' ? clamp(s.ttc * 0.6, 0.06, 0.16) : mode === 'toss' ? 0.12 : 0.28;
       this.mode = mode; this.moodT = 0;
     }
     this.blend = Math.min(1, this.blend + dt / this.blendDur);
     if (this.blend < 1) { const e = this.blend * this.blend * (3 - 2 * this.blend); pd.copy(tgt); tgt.copy(this.from).mix(pd, e); }
     this.pose.copy(tgt);
     const p = this.pose;
-    const strokeOn = mode === 'stroke' || mode === 'toss' || mode === 'serveReady';
+    const strokeOn = mode === 'stroke' || mode === 'toss' || mode === 'swing' || mode === 'serveReady';
+    this.reach(mode);
+    const rw = strokeOn ? this.reachW : 0, SH = this.shift;
 
     // ---- locomotion -------------------------------------------------------------------
     const diving = s.phase === 'Dive' || s.phase === 'GetUp';
@@ -369,8 +442,7 @@ export class Animator {
     // ---- hips and spine ---------------------------------------------------------------
     const leanAxis = V(this.accel.z, 0, -this.accel.x);           // tip into the acceleration
     const leanQ = Q().setFromAxisAngle(leanAxis.length() > 0.1 ? leanAxis.clone().normalize() : UP, leanAxis.length() * 0.011);
-    const eul = (yw, pitch, roll) => Q().setFromEuler(new THREE.Euler(pitch * D2R, yw, -roll * D2R, 'YXZ'));
-    const hipsA = eul(-p.hy * D2R, p.ln * 0.42, p.sd * 0.3);
+    const hipsA = eul(-p.hy * D2R, p.ln * 0.42 + p.hp, p.sd * 0.3);
     for (const [k, n] of this.names.entries()) { const A = this.acc[k]; W[n].set(A[0], A[1], A[2], A[3]).normalize(); if (this.align[n]) W[n].multiply(this.align[n]); W[n].premultiply(turnQ); }
     if (!mix.length) for (const n of this.names) W[n].identity();
     const hipsM = W.Hips.clone();
@@ -381,12 +453,12 @@ export class Animator {
     SPINE.forEach((n, i) => W[n].copy(W.Hips).slerp(chest, [0.3, 0.68, 1][i]));
 
     // hip position
-    const drop = p.dr * (1 - 0.55 * L);
+    const drop = p.dr * (1 - 0.55 * L) + Math.max(0, -SH.y) * rw;
     const hipA = this.rest.LeftUpLeg.y - 0.015 - drop * scale;
     const hipM = hip;
-    const airborne = p.hop * scale;
+    const airborne = p.hop * scale + Math.max(0, SH.y) * rw;
     let hipY = hipA + (hipM - hipA) * L + (this.rest.Hips.y - this.rest.LeftUpLeg.y) + airborne;
-    P.Hips.set(this.hipOff.x, hipY, this.hipOff.z);
+    P.Hips.set(p.px * (1 - 0.6 * L) + SH.x * rw, hipY, p.pz * (1 - 0.6 * L) + SH.z * rw);
     if (this.dive > 0.01) {
       const dv = v1.set(this.C.x, 0, this.C.z); const dl = dv.length() || 1; dv.divideScalar(dl);
       const da = Q().setFromAxisAngle(V(dv.z, 0, -dv.x), 1.18).multiply(yaw(Math.atan2(dv.x, dv.z) * 0.6));
@@ -394,7 +466,7 @@ export class Animator {
       const fall = s.phase === 'Dive' ? smooth(0.3, 0, s.ttc) : 1;
       P.Hips.y += ((0.34 + 0.35 * (1 - fall)) - P.Hips.y) * this.dive;
     }
-    const spineFk = () => { ['Spine', 'Spine1', 'Spine2', 'LeftShoulder', 'RightShoulder', 'Neck'].forEach((n) => this.fk(n)); W.LeftShoulder.copy(W.Spine2); W.RightShoulder.copy(W.Spine2); this.fk('LeftArm'); this.fk('RightArm'); };
+    const spineFk = () => this.spineFk();
     const mArm = {}; for (const n of ['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand']) mArm[n] = W[n].clone();
     spineFk();
 
@@ -409,19 +481,21 @@ export class Animator {
     const RH = this.hand.Right, LH = this.hand.Left;
     const handQ = rq.clone().multiply(RH.frame);
     const wrist = p.h.clone().sub(RH.grip.clone().applyQuaternion(handQ));
-    // shoulders reach, then hips shift, before the arm ever over-extends
+    this.clavicle('Right', wrist, this.armW);
+    // last resort: the shoulder stretches, the hips give a little, before the arm ever over-extends
     const max = (this.limb.RightArm.a + this.limb.RightArm.b) * 0.985;
     for (let it = 0; it < 3; it++) {
       const d = v1.copy(wrist).sub(P.RightArm); const over = d.length() - max;
       if (over <= 0) break;
       d.normalize();
       if (it === 0) { const r = Math.min(0.5, over * 2.2); W.RightShoulder.premultiply(Q().setFromUnitVectors(v2.copy(P.RightArm).sub(P.RightShoulder).normalize(), v3.copy(P.RightArm).sub(P.RightShoulder).normalize().lerp(d, r).normalize())); this.fk('RightArm'); continue; }
-      const k = Math.min(over * 1.05, 0.42) * this.armW;
+      const k = Math.min(over * 1.05, 0.08) * this.armW;
       P.Hips.x += d.x * k; P.Hips.z += d.z * k; P.Hips.y += Math.min(0.03, d.y * k * 0.8);
       const sh = W.RightShoulder.clone(); spineFk(); W.RightShoulder.copy(sh); this.fk('RightArm');
     }
     const chestYaw = v1.set(0, 0, 1).applyQuaternion(W.Spine2), rightDir = v2.set(-1, 0, 0).applyQuaternion(W.Spine2);
     const poleR = V(0, -0.75, 0).addScaledVector(rightDir, p.h.y > P.RightArm.y ? 0.95 : 0.55).addScaledVector(chestYaw, -0.45);
+    poleR.addScaledVector(p.e, 1.6);
     const poleL = V(0, -0.8, 0).addScaledVector(rightDir, -0.6).addScaledVector(chestYaw, -0.35);
     for (const n of ['RightArm', 'RightForeArm', 'RightHand']) W[n].copy(mArm[n]);
     this.ik('RightArm', P.RightArm, wrist, poleR, this.armW);
@@ -437,15 +511,17 @@ export class Animator {
     const lq = basis(ry, rn.clone().multiplyScalar(-1)).multiply(LH.frame);
     const lw = gripPt.sub(LH.grip.clone().applyQuaternion(lq));
     const freeQ = basis(V(0.2, 0.9, 0.3), V(-0.5, 0.2, 0.8)).multiply(LH.frame);
-    if (mode === 'toss' || mode === 'serveReady') basis(V(0, 0.15, 1), V(0, 1, -0.1), freeQ).multiply(LH.frame); // palm up, holding the ball
+    if (mode === 'toss' || mode === 'swing' || mode === 'serveReady') basis(V(0, 0.15, 1), V(0, 1, -0.1), freeQ).multiply(LH.frame); // palm up, holding the ball
     const free = p.l.clone().sub(LH.grip.clone().applyQuaternion(freeQ));
     const T = free.lerp(lw, on);
     const lmax = (this.limb.LeftArm.a + this.limb.LeftArm.b) * 0.99;
+    this.clavicle('Left', T, this.armW);
     v1.copy(T).sub(P.LeftArm); if (v1.length() > lmax) T.copy(P.LeftArm).addScaledVector(v1.normalize(), lmax);
     for (const n of ['LeftArm', 'LeftForeArm', 'LeftHand']) W[n].copy(mArm[n]);
     this.ik('LeftArm', P.LeftArm, T, poleL, this.armW);
     W.LeftHand.slerp(freeQ.slerp(lq, on), this.armW);
     this.fk('LeftForeArm'); this.fk('LeftHand');
+    this.twist('Left'); this.twist('Right');
     this.leftHand.copy(LH.grip).applyQuaternion(W.LeftHand).add(P.LeftHand);
 
     // ---- head follows the ball --------------------------------------------------------
@@ -464,7 +540,7 @@ export class Animator {
     this.feet(dt, s, p, L, contact, legYaw, strokeOn, airborne, c);
 
     // ---- fingers ----------------------------------------------------------------------
-    for (const [side, curl] of [['Right', 1], ['Left', mode === 'toss' || mode === 'serveReady' ? (s.phaseT > 0.3 && mode === 'toss' ? 0.12 : 0.5) : 0.28 + 0.62 * on]]) {
+    for (const [side, curl] of [['Right', 1], ['Left', mode === 'toss' || mode === 'swing' || mode === 'serveReady' ? (mode === 'swing' || (s.phaseT > 0.3 && mode === 'toss') ? 0.12 : 0.5) : 0.28 + 0.62 * on]]) {
       const H = this.hand[side];
       for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) {
         const n = `${side}Hand${f}${i}`; this.B[n]?.quaternion.setFromAxisAngle(H.axis, H.sign * curl * [0.95, 1.15, 0.7][i - 1]);
@@ -499,12 +575,13 @@ export class Animator {
       const f = foot[sd];
       const st = stance[sd];
       const want = V(st[0] * scale, this.ankle, st[1] * scale);
-      if (strokeOn || this.hipShift) want.x += (P.Hips.x) * 0.55, want.z += (P.Hips.z) * 0.4;
-      const wyaw = st[2] * D2R;
+      if (strokeOn) { want.x += this.shift.x * this.reachW * 0.85; want.z += this.shift.z * this.reachW * 0.85; }
+      const wyaw = st[2] * D2R, key = p[sd[0]];
       if (!f.init) { f.init = true; f.pos.set(wx(want), this.ankle, wz(want)); f.yaw = wyaw; f.lock.copy(f.pos); }
       // stepper: plant, and take a real step only when the body has moved off the foot
       const dx = wx(want) - f.pos.x, dz = wz(want) - f.pos.z, d = Math.hypot(dx, dz);
-      if (L > 0.6) { f.pos.set(wx(loc[sd]), loc[sd].y, wz(loc[sd])); f.t = 1; f.yaw = this.turn; }
+      if (p.fw > 0.01) { const e = p.fw >= 0.98 ? 1 : p.fw * 0.5; f.pos.lerp(v1.set(wx(want), this.ankle + key[3] * scale, wz(want)), e); f.yaw += (wyaw - f.yaw) * e; f.t = 1; f.air = key[3]; }
+      else if (L > 0.6) { f.pos.set(wx(loc[sd]), loc[sd].y, wz(loc[sd])); f.t = 1; f.yaw = this.turn; }
       else if (f.t >= 1) {
         const urgent = strokeOn ? 0.07 : 0.13;
         if ((d > urgent || Math.abs(f.yaw - wyaw) > 0.5) && foot[other[sd]].t >= 0.7 && airborne < 0.02) { f.t = 0; f.from.copy(f.pos); f.fromYaw = f.yaw; f.dur = clamp(0.13 + d * 0.22, 0.13, 0.26); }
@@ -525,7 +602,8 @@ export class Animator {
       f.w = damp(f.w, f.locked ? 1 : 0, f.locked ? 40 : 16, dt);
       const run = lw.clone().lerp(v1.set(f.lock.x, lw.y, f.lock.z), f.w * 0.85);
       const world = f.pos.clone().lerp(run, L);
-      const T = V((world.x - s.x) * c, world.y + airborne, (world.z - s.z) * c);
+      const heel = strokeOn ? key[4] * (1 - L) : 0;
+      const T = V((world.x - s.x) * c, world.y + airborne * (1 - p.fw) + Math.sin(Math.max(0, heel)) * 0.12 * scale + Math.max(0, SHy(this)) * p.fw, (world.z - s.z) * c);
       const hipJ = P[sd + 'UpLeg'];
       if (this.dive > 0.01) {
         const back = V(0, -0.94, 0.0).applyQuaternion(W.Hips).multiplyScalar(this.legLen * (sd === 'Left' ? 0.98 : 0.86)).add(hipJ); back.y = Math.max(back.y, 0.12);
@@ -540,9 +618,10 @@ export class Animator {
       const lift = clamp((T.y - this.ankle) / 0.12, 0, 1);
       const plant = (1 - L) * (1 - this.dive);
       footQ.slerp(flat, plant); if (this.dive > 0.01) footQ.slerp(W[sd + 'Leg'], this.dive * 0.8);
-      if (plant > 0.5 && lift > 0.02) footQ.multiply(Q().setFromAxisAngle(V(1, 0, 0), lift * 0.5));
-      if (strokeOn && plant > 0.5 && this.strokeT > -0.06 && this.strokeT < 0.6 && sd === 'Right' && this.stroke !== 'slice') footQ.multiply(Q().setFromAxisAngle(V(1, 0, 0), 0.75 * smooth(-0.06, 0.1, this.strokeT) * (1 - smooth(0.35, 0.6, this.strokeT)))); // back heel lifts
-      W[sd + 'ToeBase'].copy(footQ);
+      if (Math.abs(heel) > 0.01) footQ.multiply(Q().setFromAxisAngle(V(1, 0, 0), heel));
+      else if (plant > 0.5 && lift > 0.02) footQ.multiply(Q().setFromAxisAngle(V(1, 0, 0), lift * 0.5));
+      if (strokeOn && plant > 0.5 && this.strokeT > -0.06 && this.strokeT < 0.6 && sd === 'Right' && !/slice|serve|overhead/.test(this.stroke)) footQ.multiply(Q().setFromAxisAngle(V(1, 0, 0), 0.75 * smooth(-0.06, 0.1, this.strokeT) * (1 - smooth(0.35, 0.6, this.strokeT)))); // back heel lifts
+      W[sd + 'ToeBase'].copy(footQ); if (heel > 0.01 && T.y < this.ankle + 0.16) W[sd + 'ToeBase'].multiply(Q().setFromAxisAngle(V(1, 0, 0), -heel * 0.75 * (1 - clamp(key[3] / 0.08, 0, 1))));
       if (f.t >= 1) f.lift = lift;
     }
     const lo = this.limb.LeftLeg.a + this.limb.LeftLeg.b;
@@ -551,10 +630,8 @@ export class Animator {
 
   stance(strokeOn, s) { // [left+, front, yaw] for each foot
     if (this.dive > 0.2) return { Left: [0.2, -0.2, 0], Right: [-0.2, -0.2, 0] };
-    if (this.mode === 'toss' || this.mode === 'serveReady' || (this.stroke === 'overhead' && strokeOn)) {
-      const through = this.stroke === 'overhead' && this.strokeT > 0.05 && this.mode === 'stroke';
-      return through ? { Left: [0.05, 0.42, -10], Right: [-0.22, 0.12, -35] } : { Left: [0.10, 0.20, -40], Right: [-0.24, -0.24, -85] };
-    }
+    if (strokeOn && (this.mode !== 'stroke' || this.stroke === 'serve')) { const k = (f) => [-this.pose[f][0], this.pose[f][1], -this.pose[f][2]]; return { Left: k('L'), Right: k('R') }; }
+    if (this.stroke === 'overhead' && strokeOn) return this.strokeT > 0.05 ? { Left: [0.05, 0.30, -10], Right: [-0.22, 0.02, -35] } : { Left: [0.10, 0.20, -40], Right: [-0.24, -0.24, -85] };
     if (strokeOn && this.stroke) {
       const fin = this.strokeT > 0.12;
       if (/forehand|Fh/.test(this.stroke)) return fin ? { Left: [0.20, 0.22, -12], Right: [-0.28, 0.02, -5] } : { Left: [0.14, 0.26, -28], Right: [-0.34, -0.16, -70] };

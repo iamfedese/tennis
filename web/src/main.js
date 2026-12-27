@@ -178,6 +178,8 @@ $('#play').onclick = () => { startAudio(); startMatch({ mode: $('#mode').value, 
 $('#again').onclick = () => { if (mode === 'over') startMatch({ ...cfg, seed: undefined }); else setPause(false); $('#again').blur(); }; $('#quit').onclick = () => { paused = false; menu(); }; $('#pause').onclick = () => setPause(true);
 $('#mode').onchange = keysHelp; function keysHelp() { $('#keys').innerHTML = touch ? 'Left stick moves and aims. Hold a shot button early to charge; let the stick choose the corner. Tap to toss, tap again to serve.' : $('#mode').value === 'two' ? 'Near player: <b>WASD</b>, <b>F</b> topspin, <b>G</b> slice, <b>H</b> lob. Far player: <b>arrows</b>, <b>,</b> <b>.</b> <b>/</b>. Two gamepads also work.' : '<b>WASD</b> or arrows move and aim. <b>J</b> topspin, <b>K</b> slice, <b>L</b> lob. Hold early to charge. Press once to toss, again to serve. Gamepads work too.'; }
 
+function aimCam() { if (!Q.has('cam')) return; const [i, ...c] = Q.get('cam').split(',').map(Number), s = i < 0 ? V() : V(snap[i].x, 0, snap[i].z); camera.position.set(s.x + c[0], c[1], s.z + c[2]); camera.lookAt(s.x + (c[5] ?? 0), c[3], s.z + (c[6] ?? 0)); camera.fov = c[4]; camera.updateProjectionMatrix(); }
+
 // ---- frame ----------------------------------------------------------------------------------
 let lastT = 0, slow = 0, good = 0;
 function advance(dt) {
@@ -213,7 +215,12 @@ function frame(ms) {
   keysHelp(); if (Q.has('venue')) $('#venue').value = Q.get('venue');
   if (Q.has('t')) { // reproducible stills for review: ?t=seconds&p=a,b&venue=clay&seed=3
     const [p0, p1] = (Q.get('p') ?? 'velasco,arato').split(','); if (Q.get('t') === 'menu') { menuPick = ORDER.indexOf(p0); menu(); for (let i = 0; i < 90; i++) advance(1 / 60); } else { startMatch({ mode: Q.get('mode') ?? 'demo', p0, p1, venue: Q.get('venue') ?? 'clay', skill: 0.7, games: 2, seed: +(Q.get('seed') ?? 3) }); const N = +Q.get('t') * 60; for (let i = 0; i < N; i++) advance(1 / 60); }
-    if (Q.has('cam')) { const [i, ...c] = Q.get('cam').split(',').map(Number), s = i < 0 ? V() : V(snap[i].x, 0, snap[i].z); camera.position.set(s.x + c[0], c[1], s.z + c[2]); camera.lookAt(s.x + (c[5] ?? 0), c[3], s.z + (c[6] ?? 0)); camera.fov = c[4]; camera.updateProjectionMatrix(); }
+    if (Q.has('strip')) { // contact sheet: strip=count,seconds between frames; cam follows the chosen player
+      const [n, gap] = Q.get('strip').split(',').map(Number), cols = +(Q.get('cols') ?? 6), sheet = document.createElement('canvas'), g = sheet.getContext('2d'); sheet.width = innerWidth * cols; sheet.height = innerHeight * Math.ceil(n / cols); sheet.id = 'sheet';
+      for (let i = 0; i < n; i++) { for (let k = 0; k < Math.round(gap * 120); k++) advance(1 / 120); aimCam(); post.render(1); g.drawImage(renderer.domElement, (i % cols) * innerWidth, Math.floor(i / cols) * innerHeight, innerWidth, innerHeight); }
+      document.body.replaceChildren(sheet); sheet.style.cssText = 'position:static;width:auto;height:auto'; document.body.style.cssText = document.documentElement.style.cssText = 'height:auto;overflow:visible'; document.title = 'ready'; return;
+    }
+    aimCam();
     $('#load').remove(); $('#cut').style.opacity = 0; post.render(1); document.title = 'ready'; return;
   }
   menu(); requestAnimationFrame(frame); progress(1); $('#load').style.opacity = 0; setTimeout(() => $('#load').remove(), 650);
