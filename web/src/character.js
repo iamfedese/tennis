@@ -1,7 +1,7 @@
 // Loads an athlete: smooth skinned body with facial expressions, strand hair, and clothes simulated live.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Garments, loadCloth } from './cloth.js';
+import { Garments, loadCloth, unpack } from './cloth.js';
 import { Hair } from './hair.js';
 
 const texLoader = new THREE.TextureLoader(), cache = new Map();
@@ -89,9 +89,9 @@ function gaze(m, U, centre) {
 export async function loadCharacter(id, roster, base = 'assets') {
   makeKnit(); const cfg = roster[id], P = `${base}/players/${id}`, T = `${base}/tex`;
   const [gltf, bin, skin, skinD, eyes, lashes, shoes, shoesD, shirt, shirtD, bottom, bottomD] = await Promise.all([
-    new GLTFLoader().loadAsync(`${P}.glb`), fetch(`${P}.bin`).then((r) => r.arrayBuffer()), tex(`${P}_skin.webp`), tex(`${P}_skin_d.webp`, false), tex(`${T}/${cfg.eyes}.webp`), tex(`${T}/eyelashes-${cfg.lashes}.webp`),
+    new GLTFLoader().loadAsync(`${P}.glb`), unpack(`${P}.bin`), tex(`${P}_skin.webp`), tex(`${P}_skin_d.webp`, false), tex(`${T}/${cfg.eyes}.webp`), tex(`${T}/eyelashes-${cfg.lashes}.webp`),
     tex(`${P}_shoes.webp`), tex(`${P}_shoes_d.webp`, false), tex(`${P}_shirt.webp`), tex(`${P}_shirt_d.webp`, false), tex(`${P}_bottom.webp`), tex(`${P}_bottom_d.webp`, false), loadCloth(`${base}/cloth.wasm`)]);
-  const root = gltf.scene, len = new DataView(bin).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, len))), off = 4 + len;
+  const root = gltf.scene, { buf, base: off, head } = bin;
   const U = { sweat: { value: 0 }, gaze: { value: new THREE.Vector2() } }, terry = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.96, sheen: 0.9, sheenRoughness: 0.4, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#fff'), 0.4) });
   const sk = skinMat(skin, skinD, U), shoe = new THREE.MeshPhysicalMaterial({ map: shoes, normalMap: shoesD, roughness: 1, side: THREE.DoubleSide, specularIntensity: 0.6 });
   shoe.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <normal_fragment_maps>', RELIEF()); }; shoe.customProgramCacheKey = () => 'shoe';
@@ -114,7 +114,7 @@ export async function loadCharacter(id, roster, base = 'assets') {
     if (o.name === 'lashes') o.renderOrder = 3; if (o.name === 'eyes') o.renderOrder = 1; if (o.name === 'cap') { o.renderOrder = 2; o.userData.noAO = true; }
     if (o.name === 'eyes') { const p = o.geometry.attributes.position, c = new THREE.Vector3(); let n = 0; for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) { c.x += p.getX(i); c.y += p.getY(i); c.z += p.getZ(i); n++; } gaze(o.material, U, c.multiplyScalar(1 / n)); }
   });
-  const garments = new Garments(bin, off, head.cloth, skel, mats), hair = new Hair(bin, off, head, cfg);
+  const garments = new Garments(buf, off, head.cloth, skel, mats), hair = new Hair(buf, off, head, cfg);
   root.add(...garments.meshes, ...hair.meshes);
   const char = { id, cfg, root, bones, mats, U, garments, hair, faces, wind: new THREE.Vector3(), expr: {},
     reset() { garments.reset(); hair.reset(); },

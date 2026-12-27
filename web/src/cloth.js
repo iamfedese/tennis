@@ -8,7 +8,14 @@ async function start(url) {
   C = w.instance.exports; C._initialize?.(); mem = C.memory;
 }
 const TYPE = { u1: Uint8Array, i4: Int32Array, f4: Float32Array, u2: Uint16Array };
-export const read = (buf, base, [t, off, n]) => new TYPE[t](buf, base + off, n);
+export function read(buf, base, [t, off, n, lo, k]) { // see tools/squeeze.py
+  if (k === undefined) return new TYPE[t](buf, base + off, n);
+  const q = new Uint16Array(buf, base + off, n), a = new TYPE[t](n); for (let i = 0; i < n; i++) a[i] = lo + q[i] * k; return a;
+}
+export async function unpack(url) {
+  let r = await fetch(url), b = await r.arrayBuffer(); const h = new Uint8Array(b, 0, 2); if (h[0] === 0x1f && h[1] === 0x8b) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const n = new DataView(b).getUint32(0, true); return { buf: b, base: 4 + n, head: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) };
+}
 function put(a) { const p = C.cl_alloc(a.byteLength); new Uint8Array(mem.buffer, p, a.byteLength).set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); return p; }
 const m = new THREE.Matrix4();
 

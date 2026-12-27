@@ -100,7 +100,7 @@ function onEvent(e, s, re) {
   if (e.type === EV.Hit) {
     anims[i].onHit(e); const sp = P(s, i, 17), kind = P(s, i, 6), q = P(s, i, 16);
     sfx.hit(sp, e.x, e.z, kind === 1 || kind === 3, q > 0.85); if (sp > 27 || kind >= 5) sfx.effort(e.x, roster[players[i].id].sex === 'f', clamp((sp - 20) / 25, 0.3, 1) * (i ? 0.6 : 1)); anims[1 - i].onOpponentHit();
-    if (!re) { shake = Math.max(shake, clamp((sp - 28) / 30, 0, 0.6)); if (kind === 6 || kind === 5) { $('#speed').textContent = kmh(sp); $('#speed').style.opacity = 1; speedT = 2.2; } if (human[i] && q > 0.88 && kind !== 6) tip('Perfect'); else if (human[i] && q < 0.3 && kind !== 6 && kind !== 7) tip('Stretched'); }
+    if (!re) { shake = Math.max(shake, clamp((sp - 28) / 30, 0, 0.6)); if (kind === 6 || kind === 5) { $('#speed').textContent = kmh(sp); $('#speed').style.opacity = 1; speedT = 2.2; if (kind === 6) { boardT = 4; boardV = kmh(sp).split(' ')[0]; } } if (human[i] && q > 0.88 && kind !== 6) tip('Perfect'); else if (human[i] && q < 0.3 && kind !== 6 && kind !== 7) tip('Stretched'); }
   } else if (e.type === EV.Bounce) {
     const v = Math.hypot(s[11], s[13]), a = Math.atan2(s[11], s[13]); sfx.bounce(Math.hypot(v, s[12] * 2), e.x, e.z, night); const k = clamp(v / 26, 0.4, 1.2);
     if (!re) world.mark(e.x, e.z, 0.036, 0.05 + 0.05 * k, a, night ? 0.22 : 0.95, 0); world.puff(e.x, 0.01, e.z, s[11] * 0.05, s[13] * 0.05, 8, 0.75 * k);
@@ -168,13 +168,14 @@ function cameraReplay(dt) {
   const w = snap[replay.w], s = w.side, sx = w.x > 0 ? -1 : 1;
   if (replay.cam === 0) { want.set(w.x + sx * 3.1, 1.15, w.z - s * 3.6); wt.set(w.x * 0.85 + bp.x * 0.15, 1.05, w.z * 0.9 + bp.z * 0.1); follow(dt, 5, 38); }
   else { want.set(w.x - sx * 1.5, 1.7, w.z + s * 4.4); wt.set(lerp(w.x, bp.x, 0.35), 1.0, lerp(w.z, bp.z, 0.35)); follow(dt, 5, 42); }
+  post.focus(Math.hypot(camera.position.x - w.x, camera.position.z - w.z), 0.9);
 }
 
 // ---- menu -----------------------------------------------------------------------------------
 const heroBall = V(-3, 1.4, -6);
 function menu() { mode = 'menu'; $('#menu').hidden = false; $('#over').hidden = $('#hud').hidden = $('#touch').hidden = true; setVenue($('#venue').value); showPick(0); }
 function showPick(d) { menuPick = (menuPick + d + 4) % 4; const id = ORDER[menuPick], c = CAST[id]; $('#pname').textContent = roster[id].name; $('#pstyle').textContent = c.style; $('#pstats').innerHTML = CRED.map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.s[i] * 100}%"></i></dd>`).join(''); const o = $('#opp'), was = o.value; o.replaceChildren(...ORDER.filter((p) => p !== id).map((p) => new Option(roster[p].name, p))); if (was && was !== id) o.value = was; place([id]); ball.visible = false; trail.material.uniforms.uA.value = 0; spot.material.opacity = 0; camInit = false; cutT = 0.3; }
-function menuFrame(dt) { const s = { x: 0, z: -9.2, vx: 0, vz: 0, side: -1, phase: 'Free', phaseT: 0, ttc: 0, contact: V(), stroke: 'Forehand', button: 1, ballSide: 0, mood: 0, idle: true }; anims[0].update(dt, s, heroBall); rackets[0].position.copy(anims[0].racketPos); rackets[0].quaternion.copy(anims[0].racketQ); world.mark(0, -9.2, 0.45, 0.38, 0, 0.4, 2, world.pBlob[0]); const wide = camera.aspect > 1, low = innerHeight < 620 && wide ? -1 : 1; want.set(Math.sin(time * 0.12) * 0.35 + (wide ? -0.9 * low : 0.2), wide ? 1.25 : 1.3, -9.2 + (wide ? 4.1 : 5.2)); wt.set(wide ? -0.95 * low * (low < 0 ? 0.55 : 1) : 0, wide ? 1.0 : 0.45, -9.2); follow(dt, 3, wide ? 32 : 36); }
+function menuFrame(dt) { const s = { x: 0, z: -9.2, vx: 0, vz: 0, side: -1, phase: 'Free', phaseT: 0, ttc: 0, contact: V(), stroke: 'Forehand', button: 1, ballSide: 0, mood: 0, idle: true }; anims[0].update(dt, s, heroBall); rackets[0].position.copy(anims[0].racketPos); rackets[0].quaternion.copy(anims[0].racketQ); world.mark(0, -9.2, 0.45, 0.38, 0, 0.4, 2, world.pBlob[0]); const wide = camera.aspect > 1, low = innerHeight < 620 && wide ? -1 : 1; want.set(Math.sin(time * 0.12) * 0.35 + (wide ? -0.9 * low : 0.2), wide ? 1.25 : 1.3, -9.2 + (wide ? 4.1 : 5.2)); wt.set(wide ? -0.95 * low * (low < 0 ? 0.55 : 1) : 0, wide ? 1.0 : 0.45, -9.2); follow(dt, 3, wide ? 32 : 36); post.focus(camera.position.distanceTo(anims[0].root), 1.15); }
 $('#prev').onclick = () => { startAudio(); sfx.ui(); showPick(-1); }; $('#next').onclick = () => { startAudio(); sfx.ui(); showPick(1); }; $('#venue').onchange = () => { setVenue($('#venue').value); };
 $('#play').onclick = () => { startAudio(); startMatch({ mode: $('#mode').value, p0: ORDER[menuPick], p1: $('#opp').value, venue: $('#venue').value, skill: +$('#skill').value, games: +$('#len').value }); $('#play').blur(); };
 $('#again').onclick = () => { if (mode === 'over') startMatch({ ...cfg, seed: undefined }); else setPause(false); $('#again').blur(); }; $('#quit').onclick = () => { paused = false; menu(); }; $('#pause').onclick = () => setPause(true);
@@ -193,12 +194,14 @@ function advance(dt) {
     if (k + 1 >= replay.end) endReplay(); else { g(k, A); g(k + 1, B); for (; replay.ev >= 0 && recEv[replay.ev] && recEv[replay.ev].n <= replay.t; replay.ev++) if (recEv[replay.ev].n > n0 - 1) onEvent(recEv[replay.ev], B, true); present(dt * sp, A, B, replay.t - k); drawTrail(!!B[17]); cameraReplay(dt * 0.6); }
   } else if (mode === 'play' || mode === 'over') {
     if (!paused) { acc = Math.min(acc + dt, 0.1); while (acc >= TICK) { step(); acc -= TICK; } if (wantReplay && cur[1] === OVER && cur[2] > 1.25) beginReplay(); }
-    if (!paused && !replay) { present(dt, prev, cur, acc / TICK); drawTrail(!!cur[17] && Math.hypot(cur[11], cur[13]) > 6); cameraPlay(dt); hudFrame(dt); }
+    if (!paused && !replay) { present(dt, prev, cur, acc / TICK); drawTrail(!!cur[17] && Math.hypot(cur[11], cur[13]) > 6); cameraPlay(dt); post.focus(0, 0); hudFrame(dt); }
   }
   cheerT = Math.max(replay ? 0.5 : cur[1] === 2 ? 0 : 0.10, cheerT - dt * 0.16); cheer += (cheerT - cheer) * Math.min(1, dt * 5); world.U.uCheer.value = cheer; world.update(paused ? 0 : dt, time); crowdAudio(dt, mode === 'play' && (cur[1] === 1 || cur[1] === 2) ? 1 : 0.2);
   cutT = Math.max(0, cutT - dt); $('#cut').style.opacity = cutT > 0 ? Math.min(1, cutT * 3.2) : 0;
 }
+let boardT = 0, boardV = '';
 function hudFrame(dt) {
+  boardT -= dt; const sec = Math.floor(tick * TICK); if (boardT > 0) world.showClock(boardV, 'KM/H'); else world.showClock(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
   if (callT > 0 && (callT -= dt) <= 0) $('#call').style.opacity = 0; if (tipT > 0) { tipT -= dt; $('#tip').style.opacity = clamp(tipT * 3, 0, 1); } if (speedT > 0 && (speedT -= dt) <= 0) $('#speed').style.opacity = 0;
   const sv = cur[30], s = snap[sv], on = human[sv] && s.phase === 'Toss' && s.ttc <= 0; $('#meter').style.opacity = on ? 1 : 0; if (on) { const X = (t) => clamp((t - 0.3) / 1.1, 0, 1) * 100; $('#meter i').style.left = X(0.82) + '%'; $('#meter i').style.width = X(0.98) - X(0.82) + '%'; $('#meter b').style.left = X(s.phaseT) + '%'; }
   if (human[sv] && s.phase === 'ServeReady' && cur[2] > 1.5 && points < 2 && tipT <= 0) { tip(touch ? 'Tap a shot button to toss' : 'Press a shot button to toss'); }

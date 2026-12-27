@@ -798,7 +798,7 @@ PlayerInput aiInput(MatchState& s, int i) {
             const float u = s.rng.unit();
             p.aiButton = second ? kBtnLob : (u < 0.62f ? kBtnTopspin : u < 0.85f ? kBtnSlice : kBtnLob);
             p.aiAimX = (s.rng.unit() < 0.5f ? -1.f : 1.f) * lerpf(0.35f, 0.95f, ai.aggression) * (second ? 0.4f : 1.f);
-            p.aiReact = minf(kServeIdeal + 0.085f, kServeIdeal + s.rng.bell() * lerpf(0.30f, 0.18f, ai.skill));
+            p.aiReact = minf(kServeIdeal + 0.060f, kServeIdeal + s.rng.bell() * lerpf(0.30f, 0.18f, ai.skill));
             out.buttons = p.aiButton;
         }
         return out;

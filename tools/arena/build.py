@@ -176,6 +176,7 @@ jpg = Image.open(f'{SRC}/backstops/{name}.jpg').convert('RGB'); J = turn(np.asar
 lin = np.where(J <= .04045, J / 12.92, ((J + .055) / 1.055) ** 2.4); sm = np.asarray(jpg.resize((256, 128)), np.float32) / 255; sm = np.where(sm <= .04045, sm / 12.92, ((sm + .055) / 1.055) ** 2.4)[:58] @ [.21, .72, .07]
 hh = np.asarray(Image.fromarray(np.minimum(raw @ np.array([.21, .72, .07], np.float32), clip) * gain).resize((256, 128)))[:58]; jg = float(np.median(hh / np.maximum(sm, 1e-3))); print('backdrop gain', jg)
 Image.fromarray((np.clip(J, 0, 1) * 255).astype(np.uint8)).save(f'{OUT}/{KEY}_sky.webp', quality=88, method=5)
+if not NIGHT: import subprocess; subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sky.py'), f'{OUT}/{KEY}_sky.webp'], check=True)
 
 # ---- Blender scene ------------------------------------------------------------------------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.max_bounces = 6; cy.diffuse_bounces = 5; cy.sample_clamp_indirect = 8; sc.render.threads_mode = 'AUTO'; cy.use_adaptive_sampling = False
@@ -250,5 +251,5 @@ P1 = pa.reshape(-1, 3)[:len(seats)]; P2 = pd.reshape(-1, 3)[:len(seats)]
 if NIGHT: amb, sv = P1, P2.max(1) / max(np.percentile(P2.max(1), 95), 1e-6)
 else: nd = np.maximum((nrm / np.linalg.norm(nrm, axis=1, keepdims=True)) @ sun, .05); amb = np.maximum(P1 - P2, 0); sv = np.clip(P2[:, 0] / (S_I * nd / PI), 0, 1)
 head['seats'] = put(np.c_[seats[:, :4], taken, sv, amb, seats[:, 4]].astype('f4')); head['rails'] = put(np.array(rails, 'f4')); print('people ambient', amb.mean(0), 'in sun', (sv > .5).mean())
-js = json.dumps(head, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4); open(f'{OUT}/{KEY}.bin', 'wb').write(len(js).to_bytes(4, 'little') + js + blob); print('done', [(x, os.path.getsize(f'{OUT}/{x}') // 1024) for x in sorted(os.listdir(OUT)) if x.startswith(KEY)], round(time.time() - t0), 's')
+js = json.dumps(head, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4); open(f'{OUT}/{KEY}.bin', 'wb').write(len(js).to_bytes(4, 'little') + js + blob); sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); from squeeze import squeeze; squeeze(f'{OUT}/' + (KEY) + '.bin'); print('done', [(x, os.path.getsize(f'{OUT}/{x}') // 1024) for x in sorted(os.listdir(OUT)) if x.startswith(KEY)], round(time.time() - t0), 's')
 Image.fromarray((np.clip(full / top * 2.2, 0, 1) ** .45 * 255).astype(np.uint8)).resize((1366, HU // 3)).save(f'/tmp/a/lm_{KEY}.png')

@@ -13,9 +13,9 @@ const VERT = `
       float f = uTime * (3.6 + seed * 1.5) + seed * 30.0; pose = fract(f) < 0.5 ? 2.0 : 3.0;
       if (h1(seed * 13.0 + 2.0) < (uCheer - 0.55) * 1.3) { pose = 4.0; hop = abs(sin(uTime * (3.2 + seed * 2.0) + seed * 20.0)) * 0.10; }
     }
-    vUv = (vec2(iB.x * 4.0 + view - 32.0 * floor(iB.x / 8.0), floor(iB.x / 8.0) * 5.0 + pose) + clamp(vec2(position.x * flip + 0.5, 1.0 - position.y), 0.012, 0.988)) / vec2(32.0, 20.0);
+    vUv = (vec2(iB.x * 4.0 + view - 32.0 * floor(iB.x / 8.0), floor(iB.x / 8.0) * 5.0 + pose) + clamp(vec2(position.x * flip + 0.5, 1.0 - position.y), vec2(0.012, pose > 3.5 ? 0.045 : 0.085), vec2(0.988))) / vec2(32.0, 20.0);
     float sway = sin(uTime * (0.35 + seed * 0.4) + seed * 60.0) * 0.012 * position.y;
-    vec3 p = base + right * (position.x * 1.28 * iB.w + sway) + vec3(0.0, position.y * 1.76 * iB.w - 0.035 + hop, 0.0) + normalize(to) * 0.12;
+    vec3 p = base + right * (position.x * 1.28 * iB.w + sway) + vec3(0.0, min(position.y, pose > 3.5 ? 0.955 : 0.915) * 1.76 * iB.w - 0.035 + hop, 0.0) + normalize(to) * 0.12;
     vX = right * flip; vZ = vec3(d.x, 0.0, d.y); vF = fwd; vAmb = iC; vTint = iD; vSun = iB.z; vDye = h1(seed * 17.0 + 3.0) < 0.72 ? 1.0 : 0.0;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;

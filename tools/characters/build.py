@@ -430,10 +430,10 @@ def build(H, pid, cfg, out):
             for _ in range(6): a_, c_ = under_.copy(), np.ones(n); np.add.at(a_, e_[:, 0], under_[e_[:, 1]]); np.add.at(a_, e_[:, 1], under_[e_[:, 0]]); np.add.at(c_, e_[:, 0], 1); np.add.at(c_, e_[:, 1], 1); under_ = np.maximum(a_ / c_, under_ * .8)
             torso = np.clip((collar - .075 - p[:, 1]) / .36, 0, 1) ** 1.3 * .062; shx = bones[bi['LeftArm']]['head'][0]; sl = .010 + np.clip((np.abs(p[:, 0]) - shx) / .14, 0, 1) * .022
             roam = .0035 + torso * (1 - arms) + sl * arms; roam[p[:, 1] > collar - .06] = .0015
-            gap = np.minimum(np.maximum(dist - .001, .002), .0035 + .007 * np.clip((waist + .01 - p[:, 1]) / .05, 0, 1)); gap = np.maximum(gap, np.minimum(under_ + .006, .046) * (under_ > .001)); p = p + sN * np.maximum(gap - dist, 0)[:, None]; parts['shirt'] = (p, t, W)
+            gap = np.minimum(np.maximum(dist - .001, .002), .0035 + .007 * np.clip((waist + .01 - p[:, 1]) / .05, 0, 1)); gap = np.maximum(gap, np.minimum(under_ + .010, .050) * (under_ > .001)); p = p + sN * np.maximum(gap - dist, 0)[:, None]; parts['shirt'] = (p, t, W)
             sweat = np.exp(-((p[:, 0] / .07) ** 2)) * np.clip((collar - .05 - p[:, 1]) / .1, 0, 1) * np.clip((p[:, 1] - waist + .02) / .2, 0, 1); sweat = np.maximum(sweat, np.clip(1 - np.linalg.norm((p - [0, bones[bi['LeftArm']]['head'][1] - .06, bones[bi['LeftArm']]['head'][2]]) * [0, 1, 1], axis=1) / .09, 0, 1) * (np.abs(p[:, 0]) > shx - .03))
         else:
-            roam = .001 + (.045 if male else .17) * f ** 1.25; q = cKDTree(shirt_p[:, [0, 2]]).query(p[:, [0, 2]], k=6)[1]; edge_ = shirt_p[(shirt_p[:, 1] < waist)][:, 1].min() + .03; roam = np.where(p[:, 1] > edge_, np.minimum(roam, .003), np.minimum(roam, .003 + .6 * (edge_ - p[:, 1]))); gap = np.minimum(np.maximum(dist - .001, .002), .004 if male else .008); sweat = f * 0 + .15 * (1 - f)
+            roam = .001 + (.045 if male else .17) * f ** 1.25; q = cKDTree(shirt_p[:, [0, 2]]).query(p[:, [0, 2]], k=6)[1]; edge_ = shirt_p[(shirt_p[:, 1] < waist)][:, 1].min() + .03; roam = np.where(p[:, 1] > edge_, np.minimum(roam, .002), np.minimum(roam, .002 + .6 * (edge_ - p[:, 1]))); gap = np.minimum(np.maximum(dist - .001, .002), .004 if male else .008); sweat = f * 0 + .15 * (1 - f)
         E, BD = links(t); E = np.c_[E, np.full(len(E), 1)]; L = np.linalg.norm(p[E[:, 0]] - p[E[:, 1]], axis=1); Lb = np.linalg.norm(p[BD[:, 0]] - p[BD[:, 1]], axis=1)
         if name == 'bottom': below = (cKDTree(sq), dist.copy())
         order = np.random.default_rng(1).permutation(len(E)); E, L = E[order], L[order]
@@ -510,6 +510,7 @@ class Pack:
     def save(self, path):
         js = json.dumps(self.head, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
         with open(path, 'wb') as f: f.write(len(js).to_bytes(4, 'little') + js + self.blob)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); from squeeze import squeeze; squeeze(path)
 
 
 if __name__ == '__main__':

@@ -23,7 +23,8 @@ def grown(c, ok, n=20):
         acc = np.zeros_like(c); cnt = np.zeros(good.shape, np.float32)
         for d in ((0, 1), (0, -1), (1, 0), (-1, 0)): acc += np.roll(c * good[..., None], d, (0, 1)); cnt += np.roll(good, d, (0, 1))
         new = (cnt > 0) & ~good; c[new] = acc[new] / cnt[new][:, None]; good |= new
-    return c
+    from scipy.ndimage import distance_transform_edt
+    i = distance_transform_edt(~good, return_distances=False, return_indices=True); return c[i[0], i[1]]
 
 
 def unwrap(name, p, t, n, armw, bones, bi, male):
@@ -111,7 +112,7 @@ def paint(name, base, cfg, U, Pc, Nc, size, g, Tc):
         rib = edge(.017 - dneck) * (1 - arm); mix(c, T if des != 'fade' else A, rib); h = h + rib * (.0009 + .00035 * np.sin(np.arctan2(P3[..., 0], P3[..., 2]) * 170)); stitch(dneck - .019, x * 1.3 + z, False)
         stitch(dhem - .021, x); stitch(dslv - .020, y + P3[..., 2]); stitch(np.where(arm < .5, (1 - frac) * .16, 9.), y, False); stitch(np.where(rel > .02, (slv - .42) * .12, 9.), y + P3[..., 2])
         mark = sun(P, .072, collar - .150, .0135, ~back); mix(c, T if des != 'slash' else A, mark); h = h + mark * .0005
-        m = text(P, back & (arm < .5), cfg['name'].split()[-1].upper(), 0, collar - .120, .030, True); mix(c, A if des in ('slash', 'fade') else T, m); h = h + m * .0003; rough -= m * .15
+        m = text(P, back & (arm < .5) & (P3[..., 2] < np.median(P3[ok][:, 2]) - .02), cfg['name'].split()[-1].upper(), 0, collar - .120, .030, True); mix(c, A if des in ('slash', 'fade') else T, m); h = h + m * .0003; rough -= m * .15
         m = text(P, ~back & (arm < .5), 'LUMA', -.066, collar - .150, .0125, False); mix(c, T if des != 'slash' else A, m); h = h + m * .0003
     else:
         c = np.ones(x.shape + (3,), np.float32) * rgb(k['bottom']); C = rgb(k['bottomTrim']); lo, hi = y[ok].min() + .004, y[ok].max() - .004; rough[:] = .62

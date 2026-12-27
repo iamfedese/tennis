@@ -3,18 +3,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makePeople } from './crowd.js';
-import { read } from './cloth.js';
+import { read, unpack } from './cloth.js';
 
 export const VENUES = {
-  clay: { surface: 1, title: 'COSTA AUREA', sub: 'OPEN', env: 1.0, exposure: 0.86, wall: '#173f31', ink: '#efe6cf', night: 0, tint: [1.0, 0.995, 0.98], bloom: 0.14, haze: [0.62, 0.66, 0.72], lm: 1 },
-  hard: { surface: 0, title: 'HARBOUR CITY', sub: 'NIGHT SESSIONS', env: 1.0, exposure: 1.0, wall: '#0b1430', ink: '#dfe9ff', night: 1, tint: [0.985, 1.0, 1.03], bloom: 0.20, haze: [0.10, 0.12, 0.18], lm: 1 },
+  clay: { surface: 1, title: 'COSTA AUREA', sub: 'OPEN', env: 1.45, exposure: 0.94, wall: '#173f31', ink: '#efe6cf', night: 0, tint: [0.965, 1.0, 1.05], sat: 0.93, bloom: 0.14, haze: [0.62, 0.66, 0.72], lm: 1.22 },
+  hard: { surface: 0, title: 'HARBOUR CITY', sub: 'NIGHT SESSIONS', env: 1.25, exposure: 1.0, wall: '#0b1430', ink: '#dfe9ff', night: 1, tint: [0.985, 1.0, 1.03], bloom: 0.20, haze: [0.10, 0.12, 0.18], lm: 1 },
 };
 const SPONSORS = ['ORIZON', 'VETTA TIMEPIECES', 'Kestrel Air', 'NOVAMARE', 'terrafina', 'HALDEN BANK', 'Luma', 'CORSO CAFFÈ'];
 const rnd = (() => { let s = 7; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 | 0) >>> 0) / 4294967296; })();
 const pick = (a) => a[(rnd() * a.length) | 0], C3 = (a) => new THREE.Color(...a);
 
 // ---- files --------------------------------------------------------------------------------------
-const loader = new THREE.TextureLoader(), bin = async (u) => { const buf = await (await fetch(u)).arrayBuffer(), n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))); return { h, a: (d) => read(buf, 4 + n, d) }; };
+const loader = new THREE.TextureLoader(), bin = async (u) => { const { buf, base, head } = await unpack(u); return { h: head, a: (d) => read(buf, base, d) }; };
 const image = (u, srgb, wrap) => loader.loadAsync(u).then((t) => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; });
 export async function loadArena(base = 'assets/arena', keys = Object.keys(VENUES)) {
   const A = { people: {}, staff: null, venue: {} }, jobs = [];
@@ -80,8 +80,8 @@ function groundMaterial(v, A, noise, light, head) {
         vec3 damp = vec3(0.300, 0.092, 0.044), dry = vec3(0.545, 0.215, 0.112), dusty = vec3(0.670, 0.360, 0.225);
         vec3 c = mix(damp, dry, clamp(0.15 + cl * 0.95 + (dm - 0.5) * 0.7 + grain * 0.55, 0.0, 1.0)); c = mix(c, dusty, clamp((d2.r - 0.56) * 2.4, 0.0, 1.0) * 0.55 + clamp((d3.r - 0.60) * 2.5, 0.0, 1.0) * 0.35);
         c *= (1.0 + grain * 0.75) * (0.92 + 0.15 * sweep) * mix(0.75, 1.0, d2.g); c = mix(c, damp * (0.85 + grain), scr * 0.55);
-        float zone = 0.10 + base + 0.45 * smoothstep(3.0, 0.0, abs(abs(p.y) - 9.5)) * smoothstep(5.5, 1.0, abs(p.x)); vec2 wv = (vec2(texture2D(tN, p * 0.071).g, texture2D(tN, p * 0.083 + 0.5).g) - 0.5) * 5.0, k1 = rot(0.35 + wv.x * 0.10) * p + wv, k2 = rot(-0.55) * p + wv.yx * 1.3, k3 = rot(1.45) * p - wv; // where soles have dragged the top dressing away
-        float drag = smoothstep(0.66, 0.84, texture2D(tN, k1 * vec2(1.7, 0.24)).g) + smoothstep(0.67, 0.85, texture2D(tN, k2 * vec2(1.9, 0.27) + 0.4).g) + 0.7 * smoothstep(0.68, 0.86, texture2D(tN, k3 * vec2(1.6, 0.30) + 0.7).g); drag = clamp(drag * zone, 0.0, 1.0); c = mix(c, damp * (1.0 + grain), drag * 0.42); c = mix(c, dusty * (0.95 + grain * 0.5), clamp(smoothstep(0.55, 0.66, texture2D(tN, k1 * vec2(1.7, 0.24) + 0.012).g) * zone - drag, 0.0, 1.0) * 0.10);
+        float zone = 0.10 + base + 0.45 * smoothstep(3.0, 0.0, abs(abs(p.y) - 9.5)) * smoothstep(5.5, 1.0, abs(p.x)); vec2 wv = (vec2(texture2D(tN, p * 0.071).g, texture2D(tN, p * 0.083 + 0.5).g) - 0.5) * 1.6, k1 = rot(0.35) * p + wv, k2 = rot(-0.55) * p + wv.yx * 1.3, k3 = rot(1.45) * p - wv; // where soles have dragged the top dressing away
+        float drag = smoothstep(0.66, 0.84, texture2D(tN, k1 * vec2(1.7, 0.24)).g) + smoothstep(0.67, 0.85, texture2D(tN, k2 * vec2(1.9, 0.27) + 0.4).g) + 0.7 * smoothstep(0.68, 0.86, texture2D(tN, k3 * vec2(1.6, 0.30) + 0.7).g); drag = clamp(drag * zone, 0.0, 1.0); c = mix(c, damp * (1.0 + grain), drag * 0.42); 
         c *= 0.90 + 0.22 * smoothstep(0.3, 0.7, texture2D(tN, p * vec2(0.021, 0.034) + 0.2).g);
         float cover = clamp(0.93 + grain * 0.35 - 0.60 * smoothstep(0.50, 0.74, md) - 0.35 * scr, 0.12, 0.96); c = mix(c, vec3(0.80, 0.765, 0.70) * (0.93 + grain * 0.35), L * cover); diffuseColor.rgb = c;
         gSlope = ((texture2D(tR, u1).xy - 0.5) * 0.75 + (texture2D(tR, u2).xy - 0.5) * 0.85 + (texture2D(tR, u3).xy - 0.5) * 0.60) * mix(1.0, 0.45, L * cover) + vec2((sweep - 0.5) * 0.10, 0.0); gRough = 0.93 - 0.08 * scr;`)
@@ -118,7 +118,7 @@ export class World {
     const sunDir = this.sunDir = v.night ? new THREE.Vector3(-0.45, 0.80, 0.38).normalize() : new THREE.Vector3(...H.sun), sunCol = v.night ? new THREE.Vector3() : new THREE.Vector3(...H.sunCol).multiplyScalar(H.sunI / Math.PI);
     this.U = { uTime: T, uCheer: { value: 0.1 }, uSunDir: { value: sunDir }, uSunCol: { value: sunCol }, uNight: { value: v.night } };
     // photographed sky
-    this.skyU = { tS: { value: F.sky }, uGain: { value: H.sky }, uSun: { value: sunDir }, uDisc: { value: v.night ? 0 : 1 }, uRows: { value: H.skyRows } };
+    this.skyU = { tS: { value: F.sky }, uGain: { value: H.sky * (v.night ? 3.2 : 1) }, uSun: { value: sunDir }, uDisc: { value: v.night ? 0 : 1 }, uRows: { value: H.skyRows } };
     const dome = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: this.skyU, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }', fragmentShader: `uniform sampler2D tS; uniform float uGain, uDisc, uRows; uniform vec3 uSun; varying vec3 vD;
       void main() { vec3 d = normalize(vD); float h = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265; vec2 u = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, 1.0 - min(h, uRows - 0.003) / uRows); vec2 g = fwidth(u); if (g.x > 0.5) g.x = 0.0002; vec3 c = textureGrad(tS, u, vec2(g.x, 0.0), vec2(0.0, g.y)).rgb;
         c *= uGain; float s = max(dot(d, uSun), 0.0); c += uDisc * vec3(1.0, 0.86, 0.66) * (smoothstep(0.99985, 0.99995, s) * 220.0 + pow(s, 1600.0) * 5.0 + pow(s, 90.0) * 0.30); gl_FragColor = vec4(c, 1.0); }` })); dome.renderOrder = -1; dome.frustumCulled = false; G.add(dome);
@@ -134,7 +134,7 @@ export class World {
     this.seats(v, G, H, a, A, base); this.rails(v, G, a(H.rails), base);
     // light: one sun, or four banks of floodlights
     const mk = (dir, c, i, size, box) => { const l = new THREE.DirectionalLight(c, i); l.position.copy(dir).multiplyScalar(45); l.castShadow = true; l.shadow.mapSize.setScalar(size); Object.assign(l.shadow.camera, { left: -box[0], right: box[0], top: box[1], bottom: -box[1], near: 10, far: 90 }); l.shadow.normalBias = 0.012; l.shadow.bias = -0.00015; G.add(l, l.target); return l; };
-    this.lights = v.night ? [[-0.62, 0.62, 0.46, 1.25], [0.60, 0.66, 0.44, 0.95], [-0.52, 0.62, -0.60, 0.95], [0.58, 0.60, -0.55, 0.80]].map(([x, y, z, i]) => mk(new THREE.Vector3(x, y, z).normalize(), '#eef3ff', i, hi ? 3072 : 1024, [19, 15])) : [mk(sunDir, new THREE.Color(...H.sunCol), H.sunI, hi ? 6144 : 2048, [19, 14])]; for (const l of this.lights) l.shadow.radius = v.night ? 2.4 : 1.6;
+    this.lights = v.night ? [[-0.62, 0.62, 0.46, 1.95], [0.60, 0.66, 0.44, 1.35], [-0.52, 0.62, -0.60, 1.35], [0.58, 0.60, -0.55, 1.10]].map(([x, y, z, i]) => mk(new THREE.Vector3(x, y, z).normalize(), '#eef3ff', i, hi ? 3072 : 1024, [19, 15])) : [mk(sunDir, new THREE.Color(...H.sunCol), H.sunI, hi ? 6144 : 2048, [19, 14])]; for (const l of this.lights) l.shadow.radius = v.night ? 2.4 : 1.6;
     this.net(v, G); this.props(v, G, A); this.staff(v, G, A); this.blobs = A.staff.h.feet; this.fx(v, G); this.air(v, G);
     // what the players see around them lights them
     dome.material.uniforms.uDisc.value = 0; const pm = new THREE.PMREMGenerator(renderer), off = []; G.traverse((o) => { if (o.userData.dyn) { off.push(o); o.visible = false; } }); this.env = pm.fromScene(scene, 0, 0.1, 900, { position: new THREE.Vector3(0, 1.3, 0) }); pm.dispose(); off.forEach((o) => { o.visible = true; }); dome.material.uniforms.uDisc.value = v.night ? 0 : 1; scene.environment = this.env.texture; scene.environmentIntensity = v.env;
