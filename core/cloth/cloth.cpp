@@ -16,6 +16,9 @@ inline float dot(V a, V b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline V cross(V a, V b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline float len(V a) { return std::sqrt(dot(a, a)); }
 
+typedef float F4 __attribute__((vector_size(16)));
+typedef int32_t I4 __attribute__((vector_size(16)));
+
 struct Edge { int32_t a, b; float rest, k; };
 
 struct Garment {
@@ -32,7 +35,7 @@ struct Garment {
     V *outP, *outN, *drawP, *drawN;
     // a cloud of skin points for loose garments, whose cloth can swing over any part of the leg
     int nb = 0; V *bodyP = nullptr, *bodyN = nullptr, *b1 = nullptr, *b0 = nullptr, *m1 = nullptr, *m0 = nullptr; uint8_t* bj = nullptr; float* bw = nullptr;
-    float *bx = nullptr, *by = nullptr, *bz = nullptr; int32_t* touch = nullptr;
+    float *bx = nullptr, *by = nullptr, *bz = nullptr; int32_t* touch = nullptr; int turn = 0;
     bool fresh = true;
 };
 Garment G[16];
@@ -113,19 +116,29 @@ void cl_step(int id, float dt, int sub, float wx, float wy, float wz, float grav
         sub = 24; dt = 0.1f;                  // let it settle before anyone sees it
     }
     if (dt <= 0) return;
-    // the nearest bit of leg for every particle, once a frame
+    // the nearest bit of leg for every particle. It changes slowly, so each particle looks again every fourth frame
+    g.turn = (g.turn + 1) & 3;
+    const bool all = sub == 24;
     for (int i = 0; i < g.nb; ++i) { g.bx[i] = g.b0[i].x; g.by[i] = g.b0[i].y; g.bz[i] = g.b0[i].z; }
-    for (int i = 0; g.nb && i < n; ++i) {
+    for (int i = all ? 0 : g.turn; g.nb && i < n; i += all ? 1 : 4) {
+        if (g.roam[i] <= 0.02f) { g.touch[i] = -1; continue; }
         const V x = g.x[i];
-        float best = 1e9f;
-        int at = -1;
+        const F4 px = {x.x, x.x, x.x, x.x}, py = {x.y, x.y, x.y, x.y}, pz = {x.z, x.z, x.z, x.z};
+        F4 best = {1e9f, 1e9f, 1e9f, 1e9f};
+        I4 at = {0, 0, 0, 0}, now = {0, 1, 2, 3};
         for (int k = 0; k + 4 <= g.nb; k += 4) {
-            float d[4];
-            for (int q = 0; q < 4; ++q) { const float a = g.bx[k + q] - x.x, b = g.by[k + q] - x.y, c = g.bz[k + q] - x.z; d[q] = a * a + b * b + c * c; }
-            const float lo = std::fmin(std::fmin(d[0], d[1]), std::fmin(d[2], d[3]));
-            if (lo < best) { best = lo; at = d[0] == lo ? k : d[1] == lo ? k + 1 : d[2] == lo ? k + 2 : k + 3; }
+            F4 a, b, c;
+            std::memcpy(&a, g.bx + k, 16); std::memcpy(&b, g.by + k, 16); std::memcpy(&c, g.bz + k, 16);
+            a -= px; b -= py; c -= pz;
+            const F4 d = a * a + b * b + c * c;
+            const I4 less = d < best;
+            best = reinterpret_cast<F4>((reinterpret_cast<I4>(d) & less) | (reinterpret_cast<I4>(best) & ~less));
+            at = (now & less) | (at & ~less);
+            now += 4;
         }
-        g.touch[i] = best < 0.09f * 0.09f && g.roam[i] > 0.004f ? at : -1;
+        int w = 0;
+        for (int q = 1; q < 4; ++q) if (best[q] < best[w]) w = q;
+        g.touch[i] = best[w] < 0.09f * 0.09f ? at[w] : -1;
     }
     const float h = dt / sub, ih = 1 / h;
     for (int s = 0; s < sub; ++s) {
@@ -170,7 +183,7 @@ void cl_step(int id, float dt, int sub, float wx, float wy, float wz, float grav
             if (g.nb && g.touch[i] >= 0) {
                 const int k = g.touch[i];
                 const V c = g.b0[k] + (g.b1[k] - g.b0[k]) * u, q = g.m0[k] + (g.m1[k] - g.m0[k]) * u;
-                const float in = 0.009f - dot(x - c, q);
+                const float in = 0.009f * std::fmin(1.f, (g.roam[i] - 0.02f) * 30.f) - dot(x - c, q); // eases in below the shirt, which has to stay outside
                 if (in > 0) x = x + q * in;
             }
             g.x[i] = x;

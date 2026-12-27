@@ -42,7 +42,7 @@ export class Garments {
   step(dt, wind) {
     const B = new Float32Array(mem.buffer, C.cl_bones(), 64 * 12), { bones, boneInverses } = this.skeleton;
     bones.forEach((b, i) => { const e = m.multiplyMatrices(b.matrixWorld, boneInverses[i]).elements, o = i * 12; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) B[o + r * 4 + c] = e[c * 4 + r]; });
-    const sub = Math.min(10, Math.max(2, Math.ceil(dt * 300)));
+    const sub = Math.min(10, Math.max(2, Math.ceil(dt * 235)));
     for (const g of this.list) {
       C.cl_step(g.id, dt, sub, wind.x, wind.y, wind.z, 9.8);
       g.g.attributes.position.array.set(new Float32Array(mem.buffer, C.cl_positions(g.id), g.nx * 3)); g.g.attributes.normal.array.set(new Float32Array(mem.buffer, C.cl_normals(g.id), g.nx * 3));
