@@ -3,6 +3,7 @@ stitches follow the garment and never a texture island. Colour goes to *.webp; *
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import mesh as M
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
 
 def rgb(h): return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
@@ -115,7 +116,7 @@ def paint(name, base, cfg, U, Pc, Nc, size, g, Tc):
     else:
         c = np.ones(x.shape + (3,), np.float32) * rgb(k['bottom']); C = rgb(k['bottomTrim']); lo, hi = y[ok].min() + .004, y[ok].max() - .004; rough[:] = .62
         if male:
-            hip = bones[bi['LeftUpLeg']]['head']; out = np.where(y > hip[1] - .06, 1 - frac, 9.); smax = np.array([ax[i][ok[i]].max() if ok[i].any() else .3 for i in range(len(ax))])[:, None]; dside = smax - ax
+            hip = bones[bi['LeftUpLeg']]['head']; out = np.where(y > hip[1] - .06, 1 - frac, 9.); smax = np.array([ax[i][ok[i]].max() if ok[i].any() else .3 for i in range(len(ax))])[:, None]; smax = gaussian_filter1d(maximum_filter1d(smax, 15, axis=0), 34, axis=0, mode='nearest'); dside = np.maximum(smax - ax, 0)
             w = .012 + .026 * np.clip((hi - y) / (hi - lo), 0, 1); mix(c, C, edge(w - dside)); mix(c, C, line(dside - w - .007, .002)); stitch(dside - .0025, y, False); stitch(dhem - .024, x)
             q = dside - .028 - (hip[1] + .055 - y) * .30; pocket = (np.abs(y - hip[1] + .01) < .070) & ~back; h = h - line(np.where(pocket, q, 9.), .003) * .0014; mix(c, c * .55, line(np.where(pocket, q - .001, 9.), .0014) * .7); stitch(np.where(pocket, q - .006, 9.), y, False)
             stitch(np.where((y < hip[1] + .06) & (y > hip[1] - .06), x, 9.), y, False)

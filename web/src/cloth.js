@@ -1,9 +1,9 @@
 // Live clothing: hands the skeleton to the C++ cloth solver every frame and draws what comes back.
 import * as THREE from 'three';
 
-let C = null, mem = null;
-export async function loadCloth(url = 'assets/cloth.wasm') {
-  if (C) return;
+let C = null, mem = null, job = null;
+export function loadCloth(url = 'assets/cloth.wasm') { return job ??= start(url); } // one solver for everybody, however many load at once
+async function start(url) {
   const w = await WebAssembly.instantiate(await (await fetch(url)).arrayBuffer(), new Proxy({}, { get: () => new Proxy({}, { get: () => () => 0 }) }));
   C = w.instance.exports; C._initialize?.(); mem = C.memory;
 }
