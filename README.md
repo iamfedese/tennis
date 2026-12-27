@@ -6,6 +6,7 @@ This repository holds the first playable prototype. It runs in a browser so the 
 
 ![Clay at golden hour](docs/media/clay.jpg)
 ![Hard court at night](docs/media/night.jpg)
+![Serve](docs/media/serve.jpg)
 
 ## Play it
 
@@ -30,7 +31,10 @@ Hold a shot button before the ball arrives to charge. The stick picks the corner
 | `core/` | The game: ball flight, spin, bounce, shots, movement, AI, scoring. C++17, no dependencies, deterministic at 120 ticks per second |
 | `core/tests/` | Rule and physics tests, an AI-versus-AI balance tool, and the hash check used for native/browser parity |
 | `web/` | The browser build: rendering, animation, crowd, sound, menus |
-| `tools/characters/` | Builds each athlete: body, simulated clothing, textures, one GLB file |
+| `tools/characters/` | Builds each athlete: body, face shapes, cloth, strand hair, painted kit and skin |
+| `tools/arena/` | Models both stadiums, bakes their light in Cycles, photographs the crowd and court staff, cleans the sky |
+| `tools/squeeze.py` | Packs the binary files small enough for the web |
+| `core/cloth/` | The live cloth solver. Purely visual, it never touches the match |
 | `tools/motion/` | Cuts seamless movement loops from motion capture |
 | `docs/DESIGN.md` | Decisions, targets and roadmap |
 
@@ -44,6 +48,8 @@ cmake -B build && cmake --build build && ./build/test_sim
 ./web/build.sh && node web/test/parity.mjs
 ```
 
-`./build/balance 24 1 0.7 0.7` plays 24 AI matches on clay and prints rally lengths and how points end. The browser build needs Emscripten. Rebuilding athletes needs Python with `bpy`, `numpy` and `pillow`, and the CC0 body data described in `THIRD_PARTY.md`; the built files are already in `web/assets`.
+`./build/balance 24 1 0.7 0.7` plays 24 AI matches on clay and prints rally lengths and how points end. The browser build needs Emscripten. Rebuilding athletes or stadiums needs Python with `bpy`, `numpy`, `scipy` and `pillow`, and the CC0 body data described in `THIRD_PARTY.md`; the built files are already in `web/assets`.
+
+The game starts at full quality and steps down by itself on a machine that cannot keep up: first seats and shadows, then ambient occlusion, then resolution. `?q=lo` starts at the bottom, `?q=hi` stays at the top.
 
 For a reproducible still, add `?t=9&venue=clay&p=velasco,arato&seed=3` to the address. `cam=0,-1.2,1.35,-1.9,1.15,34` adds a close-up of player 0.

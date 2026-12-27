@@ -25,16 +25,16 @@ The owner chose to start from these defaults. Any of them can still change; the 
 
 **Deterministic from the first day.** Same inputs give the same match, bit for bit, in the native and browser builds. That is what rollback online play, replays and automated balance testing need, and it is very hard to add later.
 
-**Clothing is real cloth, twice.** Each kit is draped on its athlete by a cloth solver offline, then moves at run time with inertia taken from the body. In Unreal the second half becomes Chaos Cloth.
+**Clothing is real cloth.** Each kit is draped on its athlete offline, then solved live: thousands of points that hang, swing and rest on the moving body. In Unreal this becomes Chaos Cloth.
 
 ## Prototype against target
 
 | | Prototype now | Shipped game |
 |---|---|---|
-| Bodies | 40k to 65k triangles, one skin layer | MetaHuman-class heads, facial animation, strand hair |
+| Bodies | Skin with light scattering, strand hair, a few face shapes | MetaHuman-class heads scanned or sculpted per athlete, full facial animation |
 | Strokes | Hand-keyed, about nine motions | About 400 captured clips with motion matching |
-| Light | One shadowed sun, image-based ambient, AO | Lumen, ray-traced shadows, volumetric dust |
-| Crowd | Cards photographed from the athletes, 5 angles | Near rows in 3D, cards far away |
+| Light | Bounced light baked in Cycles, live sun or four floodlights with shadows, AO, lens blur | Lumen, ray-traced shadows, volumetric dust |
+| Crowd | About 8,000 cards rendered from 32 people, 5 poses each, lit per seat | Near rows in 3D, cards far away |
 | Commentary, voices | None | Umpire and crowd recordings |
 
 Speeds on screen are adjusted to read like broadcast figures. The simulation runs slower than real tennis so that you have time to react, as arcade tennis always has.
