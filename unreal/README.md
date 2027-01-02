@@ -2,7 +2,7 @@
 
 The Unreal 5.8 version. The match itself (ball, rules, shots, computer opponent) is the same C++ in `/core` that runs the browser build; this project draws it.
 
-**State: written without Unreal at hand, never compiled or run in it.** The parts shared with `/core` are tested. Expect fixes on the first build.
+**State: written without Unreal at hand, never compiled or run in it.** The parts shared with `/core` are tested, and the code that moves a body's bones has been tried against stand-ins for Unreal's types. Expect fixes on the first build.
 
 ## First run on a Mac
 
@@ -13,10 +13,10 @@ The Unreal 5.8 version. The match itself (ball, rules, shots, computer opponent)
    unreal/Tools/build_mac.sh
    ```
 
-3. In the editor: Content Drawer > Add > Add Feature or Content Pack > Third Person. This brings in Epic's sample body and running movements. Without it the players are plain cylinders.
+3. In the editor: Content Drawer > Add > Add Feature or Content Pack > Third Person. This brings in Epic's sample body, Manny. Without it the players are jointed figures that move the same way.
 4. Press Play.
 
-Check that this machine plays the same match as every other:
+Check that this machine plays the same match, with the same movement, as every other:
 
 ```bash
 unreal/Tools/build_mac.sh test
@@ -32,21 +32,15 @@ unreal/Tools/build_mac.sh test
 
 The project opens on the movement test: a ball machine sends one player wide, short and deep, and they run, stop, hit and recover.
 
-## Recorded strokes
+## How the players move
 
-Any animation made for Epic's standard body works.
+`core/body` holds the whole body motion: recorded running and strokes, the step and bend that bring the strings to the ball, the serve routine, the grip, feet that stay planted, and a racket that goes round the body instead of through it. It is the browser version's movement, moved to C++; `web/test/body.mjs` checks that the two give the same pose, frame by frame.
 
-1. Add the pack to the project.
-2. Set how the racket sits in the hand: Project Settings > Game > Golden Set.
-3. In the Python console, with `unreal/Tools` on the path:
+It needs no animations from the engine, a store or the body itself. `BodyRig` reads where a body's joints are at rest, so any human skeletal mesh with Epic's bone names, or ours, can be put in `Bodies` under Project Settings > Game > Golden Set. Epic's Manny comes first; a MetaHuman body should work the same way.
 
-   ```python
-   import measure_strokes; measure_strokes.run("/Game/NameOfThePack")
-   ```
+The recordings are in `Content/GoldenSet/Motion/motion.bin`, made by `tools/motion/pack_motion.py`. Run it again after changing `web/assets/strokes.json` or `motion.json`.
 
-4. Paste the lines it prints into `Config/DefaultGame.ini`.
-
-The script finds the moment and place each stroke meets the ball. `core/src/swing.cpp` then chooses the best recording for each shot, starts it at the right time, adjusts its speed slightly, and eases the body over so the racket reaches the ball. The movement test shows how many centimetres the strings missed by.
+The movement test shows how many centimetres the strings missed the ball by.
 
 ## Never commit store content
 
@@ -54,4 +48,4 @@ This repository is public. Epic's sample characters and bought packs may be used
 
 ## Not here yet
 
-Stadium, crowd, our own athletes, clothing, sound, menus, arm adjustment so the hand itself reaches the ball, left-handed players, sideways steps (Epic's sample body only runs forward).
+Stadium, crowd, our own athletes, clothing, faces, sound, menus, left-handed players.

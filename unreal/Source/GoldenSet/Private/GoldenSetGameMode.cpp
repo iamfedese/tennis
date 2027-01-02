@@ -66,11 +66,11 @@ void AGoldenSetHUD::DrawHUD()
 	}
 	if (!One->HasBody())
 	{
-		Line(TEXT("No body found: add Epic's Third Person content (see unreal/README.md)"), FLinearColor(1, 0.75f, 0.2f));
+		Line(TEXT("Drawing a figure. For a real body add Epic's Third Person content (see unreal/README.md)"), FLinearColor(1, 0.75f, 0.2f));
 	}
-	else if (One->StrokeCount() == 0)
+	if (!One->HasMotion())
 	{
-		Line(TEXT("No recorded strokes yet: the player only runs"), FLinearColor(1, 0.75f, 0.2f));
+		Line(TEXT("Recorded motion is missing: run git pull again"), FLinearColor(1, 0.3f, 0.2f));
 	}
 	Y = Canvas->ClipY - 40.0f * Scale;
 	Line(FString::Printf(TEXT("1 movement   2 play   3 watch   C camera   V slow motion%s   N day or night"), Director->Slowness() < 0.9f ? TEXT(" (on)") : TEXT("")), Quiet);

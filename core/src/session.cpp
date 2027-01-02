@@ -101,7 +101,7 @@ View Session::view() const {
     const float u = clampf(acc_ / kDt, 0.f, 1.f);
     const Vec3 jump = cur_.ball.p - prev_.ball.p;
     v.ball = length(jump) > 0.8f ? cur_.ball.p : prev_.ball.p + jump * u;
-    const float ago = (1.f - u) * kDt;  // the view trails the newest state by this much
+    const float ago = v.ago = (1.f - u) * kDt;
     for (int i = 0; i < 2; ++i) {
         const Player &a = prev_.pl[i], &b = cur_.pl[i];
         View::Body& o = v.body[i];

@@ -65,6 +65,8 @@ private:
 	float MessageAge = 100.0f;
 	float ContactMiss = -1.0f;
 	bool bMeasure = false;
+	FVector HeldOffset = FVector::ZeroVector;  // eases the ball from the hand onto its flight
+	bool bWasHeld = false;
 	FVector HitAt = FVector::ZeroVector, StringsBefore = FVector::ZeroVector;
 	uint32 Seed = 1;
 };

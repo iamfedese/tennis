@@ -36,14 +36,15 @@ Hold a shot button before the ball arrives to charge. The stick picks the corner
 | `tools/arena/` | Models both stadiums, bakes their light in Cycles, photographs the crowd and court staff, cleans the sky |
 | `tools/phone.py` | Makes the smaller pictures phones load (`web/assets/m`); run it after changing any picture |
 | `tools/squeeze.py` | Packs the binary files small enough for the web |
+| `core/body/` | How a player's whole body moves, for Unreal. The browser's own version is `web/src/anim.js`; change both together |
 | `core/cloth/` | The live cloth solver. Purely visual, it never touches the match |
-| `tools/motion/` | Turns motion capture into running loops (`build_motion.py`) and tennis strokes (`build_strokes.py`) |
+| `tools/motion/` | Turns motion capture into running loops (`build_motion.py`) and tennis strokes (`build_strokes.py`), and packs both for Unreal (`pack_motion.py`) |
 | `docs/DESIGN.md` | Decisions, targets and roadmap |
 
 ## Build and test
 
 ```bash
-cmake -B build && cmake --build build && ./build/test_sim && ./build/test_present
+cmake -B build && cmake --build build && ./build/test_sim && ./build/test_present && ./build/test_body
 ```
 
 ```bash
@@ -51,6 +52,8 @@ cmake -B build && cmake --build build && ./build/test_sim && ./build/test_presen
 ```
 
 `node web/test/motion.mjs 60` plays a match and measures the players' movement: joint speeds, sliding feet, distance from strings to ball. `web/dev-anim.html?kind=serve&v=side` shows any stroke of it frame by frame.
+
+`node web/test/clash.mjs` counts how often the racket or an arm enters the body. `node web/test/body.mjs 60` checks that the C++ body used by Unreal moves exactly like the browser's.
 
 `./build/balance 24 1 0.7 0.7` plays 24 AI matches on clay and prints rally lengths and how points end. The browser build needs Emscripten. Rebuilding athletes or stadiums needs Python with `bpy`, `numpy`, `scipy` and `pillow`, and the CC0 body data described in `THIRD_PARTY.md`; the built files are already in `web/assets`.
 

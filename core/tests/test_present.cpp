@@ -1,9 +1,7 @@
-// The layer between the match and an engine: frame pacing, coordinates, swing timing, the drill.
+// The layer between the match and an engine: frame pacing, coordinates, the drill.
 #include <algorithm>
 #include <cstdio>
-#include <vector>
 #include "tennis/session.h"
-#include "tennis/swing.h"
 #include "tennis/unreal_space.h"
 using namespace tennis;
 
@@ -88,101 +86,39 @@ static void space() {
     const Vec3 w{.3f, -.7f, .2f}, v{1.1f, .4f, -.9f};
     const Vec3 a = toUnrealDir(cross(w, v)), b = cross(toUnrealSpin(w), toUnrealDir(v));
     CHECK(length(a - b) < 1e-5f);
-}
-
-static std::vector<StrokeClip> library() {
-    const auto bit = [](ShotKind k) { return uint8_t(1u << int(k)); };
-    const uint8_t drive = bit(ShotKind::Topspin) | bit(ShotKind::Lob), slice = bit(ShotKind::Slice) | bit(ShotKind::Drop);
-    return {
-        {Motion::Forehand, drive, 1.9f, .85f, {.95f, 1.0f, .5f}},  {Motion::Forehand, drive, 1.7f, .75f, {.9f, .6f, .5f}},
-        {Motion::Forehand, slice, 1.6f, .70f, {.95f, .9f, .5f}},   {Motion::Forehand, bit(ShotKind::Volley), .9f, .35f, {.8f, 1.35f, .6f}},
-        {Motion::Backhand, drive, 1.9f, .80f, {-.85f, 1.0f, .5f}}, {Motion::Backhand, slice, 1.7f, .75f, {-.9f, .9f, .5f}},
-        {Motion::Backhand, bit(ShotKind::Volley), .9f, .35f, {-.75f, 1.3f, .6f}},
-        {Motion::Overhead, 0xff, 1.6f, .70f, {.2f, 2.5f, .3f}},    {Motion::Serve, 0xff, 2.8f, 1.35f, {.2f, 2.65f, .4f}},
-    };
-}
-
-// Contact in the recording and contact in the match must be the same moment and the same place.
-static void swings(bool drill) {
-    puts(drill ? "drill: recorded strokes meet the ball" : "match: recorded strokes meet the ball");
-    const std::vector<StrokeClip> lib = library();
-    int hits = 0, seen = 0, late = 0, far = 0, fast = 0, jumps = 0, sideways = 0;
-    float worstT = 0, worstTurn = 0;
-    std::vector<float> gaps;
-    for (uint32_t seed = 1; seed <= (drill ? 1u : 6u); ++seed) {
-        Session s;
-        if (drill) s.startDrill(ai(seed)); else s.startMatch(ai(seed));
-        SwingTracker tr[2];
-        float yaw[2] = {};
-        SwingFrame last[2];
-        uint16_t was = s.state().hitCount;
-        const float dt = 1 / 60.f;
-        for (int n = 0; n < 60 * (drill ? 120 : 180); ++n) {
-            s.advance(dt);
-            const View v = s.view();
-            for (int i = 0; i < 2; ++i) {
-                const SwingFrame f = tr[i].update(s.state(), v, i, lib.data(), int(lib.size()), dt);
-                const float y = turnBody(yaw[i], s.state(), v, i, true, dt);
-                if (!v.body[i].cut) worstTurn = std::max(worstTurn, absf(y - yaw[i]) / dt);
-                yaw[i] = y;
-                CHECK(f.clip < int(lib.size()));
-                if (f.clip >= 0) {
-                    CHECK(f.time >= 0 && f.time <= lib[f.clip].length + .1f);
-                    fast += f.rate > 1.6f;
-                    if (last[i].clip == f.clip && !f.started && !v.body[i].cut && length(f.nudge - last[i].nudge) > .16f) jumps++;
-                }
-                const bool hit = s.state().hitCount != was && s.state().ball.hitter == i;
-                if (hit && !(drill && i == 1)) {
-                    ++hits;
-                    if (last[i].clip < 0) ++late;
-                    else {
-                        ++seen;
-                        const float off = absf(f.time - f.sinceContact - lib[last[i].clip].contact);
-                        const float before = absf(last[i].time - lib[last[i].clip].contact);
-                        worstT = std::max(worstT, std::max(off, before - dt * 2.f));
-                        if (s.state().pl[i].shot != ShotKind::Serve) {
-                            const Player& p = s.state().pl[i];
-                            const float sd = i ? -1.f : 1.f;
-                            const Vec3 at = lib[last[i].clip].at + last[i].nudge;
-                            const Vec3 strings{p.p.x + at.x * sd, at.y, p.p.z - at.z * sd};
-                            gaps.push_back(length(strings - p.contact));
-                        }
-                    }
-                    sideways += absf(yaw[i]) > .5f;
-                }
-                last[i] = f;
-            }
-            was = s.state().hitCount;
-        }
-        if (drill) { printf("  %d balls fed\n", s.feeds()); CHECK(s.feeds() > 30 && hits > s.feeds() - 5); }
+    // A body turned and then placed in Unreal must be the same as placed and then turned, whichever way it faces.
+    using body::V3;
+    const body::Quat q = body::euler(.4, -1.1, .7);
+    const V3 p{.3, 1.2, -.5};
+    for (const BodyAxes& x : {BodyAxes{}, BodyAxes{{1, 0, 0}, {0, 0, 1}, {0, 1, 0}}}) {
+        CHECK(body::distance(x.place(q * p), x.turn(q) * x.place(p)) < 1e-9);
+        CHECK(body::distance(x.read(x.place(p)), p) < 1e-12);
     }
-    std::sort(gaps.begin(), gaps.end());
-    const float med = gaps[gaps.size() / 2], p95 = gaps[gaps.size() * 95 / 100];
-    for (float g : gaps) far += g > .5f;
-    printf("  %d hits, %d without a stroke, timing off by at most %.0f ms, strings to ball: typical %.0f cm, 95%% under %.0f cm, %d over 50 cm\n",
-           hits, late, worstT * 1000, med * 100, p95 * 100, far);
-    printf("  %d frames hurried, %d nudge jumps, %d not facing the net, fastest turn %.0f deg/s\n", fast, jumps, sideways, worstTurn * 57.3f);
-    CHECK(late <= hits / 100);
-    CHECK(worstT < .02f);
-    CHECK(med < .12f);
-    CHECK(p95 < .45f);
-    CHECK(jumps == 0);
-    CHECK(sideways <= hits / 20);
+    // Player 0 stands facing Unreal's X, player 1 facing back.
+    for (double side : {1., -1.}) {
+        const V3 m{.3, 1.2, .5}, at = BodyAxes{}.place(m) * 1;
+        const Vec3 world = toUnrealPos({float(-m.x * side), float(m.y), float(-m.z * side)});
+        CHECK(body::distance({at.x * side, at.y * side, at.z}, {world.x, world.y, world.z}) < 1e-4);
+    }
 }
 
-static void noRecordings() {
-    puts("nothing breaks when there are no recordings yet");
+static void drill() {
+    puts("the ball machine keeps feeding and the player keeps up");
     Session s;
-    s.startMatch(ai(2));
-    SwingTracker t;
-    for (int n = 0; n < 60 * 60; ++n) {
+    s.startDrill(ai(1));
+    uint16_t was = s.state().hitCount;
+    int hits = 0;
+    for (int n = 0; n < 60 * 120; ++n) {
         s.advance(1 / 60.f);
-        CHECK(t.update(s.state(), s.view(), 0, nullptr, 0, 1 / 60.f).clip == -1);
+        hits += s.state().hitCount != was && s.state().ball.hitter == 0;
+        was = s.state().hitCount;
     }
+    printf("  %d balls fed, %d hit\n", s.feeds(), hits);
+    CHECK(s.feeds() > 30 && hits > s.feeds() - 5);
 }
 
 int main() {
-    pacing(); taps(); smoothness(); space(); swings(true); swings(false); noRecordings();
+    pacing(); taps(); smoothness(); space(); drill();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

@@ -10,7 +10,6 @@
 
 #include "../../../../core/src/sim.cpp"
 #include "../../../../core/src/session.cpp"
-#include "../../../../core/src/swing.cpp"
 
 #if defined(__clang__)
 #pragma clang diagnostic pop

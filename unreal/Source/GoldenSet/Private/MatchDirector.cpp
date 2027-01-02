@@ -47,11 +47,12 @@ void AMatchDirector::BeginPlay()
 	Stage = GetWorld()->SpawnActor<ACourtStage>(ACourtStage::StaticClass(), FTransform::Identity, Spawn);
 	Stage->Build(bNight);
 	const FLinearColor Kits[2] = {FLinearColor(0.7f, 0.06f, 0.025f), FLinearColor(0.03f, 0.12f, 0.5f)};
+	const TCHAR* const Names[2] = {TEXT("velasco"), TEXT("osei")};
 	for (int32 i = 0; i < 2; ++i)
 	{
 		Athletes[i] = GetWorld()->SpawnActor<AAthlete>(AAthlete::StaticClass(), FTransform::Identity, Spawn);
-		Athletes[i]->Dress(Kits[i]);
-		Athletes[i]->GetMesh()->AddTickPrerequisiteActor(this);  // pose the body after the match has moved it
+		Athletes[i]->Dress(Names[i], Kits[i]);
+		Athletes[i]->GetBody()->AddTickPrerequisiteActor(this);  // pose the body after the match has moved it
 	}
 	Begin(EShow::Movement);
 }
@@ -180,9 +181,25 @@ void AMatchDirector::PlaceBall(const tennis::View& Now, float DeltaSeconds)
 {
 	const tennis::MatchState& S = Session.state();
 	FVector At = ToUnreal(tennis::toUnrealPos(Now.ball));
-	if (S.ball.held)
+	const tennis::PlayerPhase Serving = S.pl[S.score.server].phase;
+	if (S.ball.held && (Serving == tennis::PlayerPhase::ServeReady || (Serving == tennis::PlayerPhase::Toss && !S.ball.live)))
 	{
-		At = Athletes[S.score.server]->FreeHand();
+		At = HeldOffset = Athletes[S.score.server]->HeldBall();
+		bWasHeld = true;
+	}
+	else
+	{
+		if (bWasHeld)
+		{
+			HeldOffset -= At;
+			HeldOffset = HeldOffset.Size() > 70 ? FVector::ZeroVector : HeldOffset;
+		}
+		else
+		{
+			HeldOffset *= FMath::Exp(-16.0 * DeltaSeconds);
+		}
+		bWasHeld = false;
+		At += HeldOffset;
 	}
 	Ball->SetWorldLocation(At);
 	const FVector Spin = ToUnreal(tennis::toUnrealSpin(S.ball.w));
@@ -200,7 +217,9 @@ void AMatchDirector::OnEvent(const tennis::Event& Event)
 	{
 		// The racket is still where the last frame drew it, just before contact. The next frame shows it just
 		// after, and somewhere between the two it should have passed through the ball.
-		if (Event.player == 0 && Athletes[0]->Swing().clip >= 0)
+		Athletes[Event.player]->OnHit();
+		Athletes[1 - Event.player]->OnOpponentHit();
+		if (Event.player == 0)
 		{
 			bMeasure = true;
 			HitAt = ToUnreal(tennis::toUnrealPos(Event.p));

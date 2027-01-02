@@ -8,6 +8,7 @@ namespace tennis {
 // What to draw this frame: the newest state, with the things that move blended to the present moment.
 struct View {
     Vec3 ball;
+    float ago = 0;  // seconds this view trails the newest state
     struct Body {
         float x = 0, z = 0, vx = 0, vz = 0;
         float timeToContact = 0, phaseT = 0;

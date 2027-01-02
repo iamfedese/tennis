@@ -1,193 +1,194 @@
 #include "Athlete.h"
 
-#include "Animation/AnimInstance.h"
-#include "Animation/AnimMontage.h"
-#include "Animation/AnimSequence.h"
-#include "Components/CapsuleComponent.h"
+#include "AthleteAnim.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GoldenSetSettings.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Racket.h"
 #include "Shapes.h"
+#include "tennis/sample_body.h"
 #include "tennis/unreal_space.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAthlete, Log, All);
 
 namespace
 {
-	constexpr float HalfHeight = 92.0f;
-	const FName StrokeSlot(TEXT("DefaultSlot"));
+	using namespace tennis;
 
-	FVector ToUnreal(const tennis::Vec3& V) { return FVector(V.x, V.y, V.z); }
-
-	// Loading something that is not there would fill the log with warnings.
-	template <class PathType>
-	bool Exists(const PathType& Path)
+	FVector Place(const body::V3& V)  // from the body's space to the actor's
 	{
-		return Path.IsValid() && FPackageName::DoesPackageExist(Path.GetLongPackageName());
+		const body::V3 P = BodyAxes().place(V);
+		return FVector(P.x, P.y, P.z);
+	}
+	FQuat Turn(const body::Quat& Q)
+	{
+		const body::Quat T = BodyAxes().turn(Q);
+		return FQuat(T.x, T.y, T.z, T.w);
+	}
+	FVector ToWorld(const body::V3& V)
+	{
+		const Vec3 P = toUnrealPos({float(V.x), float(V.y), float(V.z)});
+		return FVector(P.x, P.y, P.z);
+	}
+
+	// The recordings are read once and shared by everyone on court.
+	const body::Recordings* Recordings()
+	{
+		static const TUniquePtr<body::Recordings> Loaded = []()
+		{
+			const FString File = FPaths::ProjectContentDir() / TEXT("GoldenSet/Motion/motion.bin");
+			TArray<uint8> Bytes;
+			TUniquePtr<body::Recordings> Out = MakeUnique<body::Recordings>();
+			if (!FFileHelper::LoadFileToArray(Bytes, *File) || !Out->load(Bytes.GetData(), Bytes.Num()))
+			{
+				UE_LOG(LogAthlete, Error, TEXT("Cannot read the recorded motion: %s"), *File);
+				Out.Reset();
+			}
+			return Out;
+		}();
+		return Loaded.Get();
+	}
+
+	struct FLimb { int32 From, To; double Radius; };
+	TArray<FLimb> FigureLimbs()
+	{
+		using namespace tennis::body;
+		TArray<FLimb> Out = {{Hips, Spine1, 12.5}, {Spine1, Spine2, 13.5}, {Spine2, Neck, 11.0}, {Neck, Head, 5.5}};
+		for (const int32 Side : {0, 1})
+		{
+			const auto B = [Side](int32 Bone) { return bone(Side, Bone); };
+			Out.Append({{Spine2, B(Arm), 6.0}, {B(Arm), B(ForeArm), 4.6}, {B(ForeArm), B(Hand), 3.6}, {Hips, B(UpLeg), 9.0}, {B(UpLeg), B(Leg), 7.6}, {B(Leg), B(Foot), 4.8}, {B(Foot), B(ToeBase), 4.0}});
+			for (int32 Finger = 0; Finger < 5; ++Finger)
+			{
+				Out.Append({{B(Hand), finger(Side, Finger, 0), 1.3}, {finger(Side, Finger, 0), finger(Side, Finger, 1), 1.0}, {finger(Side, Finger, 1), finger(Side, Finger, 2), 0.9}});
+			}
+		}
+		return Out;
 	}
 }
 
-UAthleteMovement::UAthleteMovement()
-{
-	PrimaryComponentTick.bCanEverTick = false;
-	PrimaryComponentTick.bStartWithTickEnabled = false;
-	GravityScale = 0;
-}
-
-void UAthleteMovement::Report(const FVector& NewVelocity, float DeltaSeconds)
-{
-	MovementMode = MOVE_Walking;
-	const FVector Change = (NewVelocity - Velocity) / FMath::Max(DeltaSeconds, 0.001f);
-	Velocity = NewVelocity;
-	// Running animations read this as "is the player asking to move?"
-	Acceleration = NewVelocity.SizeSquared2D() > FMath::Square(20.0) ? NewVelocity.GetSafeNormal2D() * 1500.0 + Change * 0.2 : FVector::ZeroVector;
-}
-
-AAthlete::AAthlete(const FObjectInitializer& Init)
-	: Super(Init.SetDefaultSubobjectClass<UAthleteMovement>(ACharacter::CharacterMovementComponentName))
+AAthlete::AAthlete()
 {
 	PrimaryActorTick.bCanEverTick = false;  // the match director moves us
-	AutoPossessAI = EAutoPossessAI::Disabled;
-	bUseControllerRotationYaw = false;
-	GetCapsuleComponent()->InitCapsuleSize(34.0f, HalfHeight);
-	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
-	StandIn = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StandIn"));
-	StandIn->SetupAttachment(RootComponent);
-	StandIn->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(RootComponent);
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	Racket = CreateDefaultSubobject<URacket>(TEXT("Racket"));
 	Racket->SetupAttachment(RootComponent);
 }
 
-void AAthlete::Dress(const FLinearColor& Kit)
+void AAthlete::Dress(const FString& Name, const FLinearColor& Kit)
 {
-	const UGoldenSetSettings* Settings = GetDefault<UGoldenSetSettings>();
-	USkeletalMeshComponent* Body = GetMesh();
-	bSidesteps = Settings->bRunningHasSidesteps;
-
-	for (const FSoftObjectPath& Path : Settings->Bodies)
+	for (const FSoftObjectPath& Path : GetDefault<UGoldenSetSettings>()->Bodies)
 	{
-		if (USkeletalMesh* Asset = Exists(Path) ? Cast<USkeletalMesh>(Path.TryLoad()) : nullptr)
+		// Loading something that is not there would fill the log with warnings.
+		const bool bExists = Path.IsValid() && FPackageName::DoesPackageExist(Path.GetLongPackageName());
+		USkeletalMesh* Mesh = bExists ? Cast<USkeletalMesh>(Path.TryLoad()) : nullptr;
+		if (Mesh && Rig.Build(*Mesh))
 		{
-			Body->SetSkeletalMeshAsset(Asset);
+			Body->SetSkeletalMeshAsset(Mesh);
+			Body->SetRelativeRotation(Rig.ToActor());
+			Body->SetAnimInstanceClass(UAthleteAnim::StaticClass());
 			bHasBody = true;
 			break;
 		}
 	}
-	MeshHome = FVector(0, 0, -HalfHeight);
-	Body->SetRelativeLocationAndRotation(MeshHome, FRotator(0, -90, 0));  // Epic's bodies face +Y
-
-	if (bHasBody)
+	if (!bHasBody)
 	{
-		for (const FSoftClassPath& Path : Settings->Running)
-		{
-			if (UClass* Class = Exists(Path) ? Path.TryLoadClass<UAnimInstance>() : nullptr)
-			{
-				Body->SetAnimInstanceClass(Class);
-				bHasRunning = true;
-				break;
-			}
-		}
-		if (UAnimInstance* Anim = Body->GetAnimInstance())
-		{
-			Anim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);  // the match moves the player, not the recording
-		}
-
-		const USkeleton* Skeleton = Body->GetSkeletalMeshAsset()->GetSkeleton();
-		for (const FStrokeRecording& Stroke : Settings->Strokes)
-		{
-			UAnimSequence* Clip = Exists(Stroke.Clip.ToSoftObjectPath()) ? Stroke.Clip.LoadSynchronous() : nullptr;
-			if (!Clip || Clip->GetSkeleton() != Skeleton)
-			{
-				UE_LOG(LogAthlete, Warning, TEXT("Stroke skipped, %s: %s"), Clip ? TEXT("recorded for a different skeleton") : TEXT("not found"), *Stroke.Clip.ToString());
-				continue;
-			}
-			Clip->bForceRootLock = true;
-			Recordings.Add(Clip);
-			tennis::StrokeClip C;
-			C.motion = tennis::Motion(uint8(Stroke.Motion));
-			C.shots = uint8(Stroke.Shots);
-			C.length = Clip->GetPlayLength();
-			C.contact = FMath::Clamp(Stroke.Contact, 0.0f, C.length);
-			C.at = {float(Stroke.At.X), float(Stroke.At.Y), float(Stroke.At.Z)};
-			Clips.Add(C);
-		}
+		Limbs = Shapes::Set(this, RootComponent, Shapes::Cylinder(), Kit);
+		Joints = Shapes::Set(this, RootComponent, Shapes::Sphere(), Kit);
 	}
-	else
+	if (const body::Recordings* Motion = Recordings())
 	{
-		StandIn->SetStaticMesh(Shapes::Cylinder());
-		StandIn->SetRelativeScale3D(FVector(0.42, 0.42, HalfHeight * 2 / 100.0));
-		StandIn->SetMaterial(0, Shapes::Paint(StandIn, Kit));
-	}
-
-	if (bHasBody)
-	{
-		Racket->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, Settings->RacketSocket);
-		Racket->SetRelativeLocationAndRotation(Settings->RacketPosition, Settings->RacketRotation);
-	}
-	else
-	{
-		Racket->SetRelativeLocationAndRotation(FVector(25, 40, 5), FRotator(-35, 0, 40));
+		const float Start = FMath::FRand(), Breath = FMath::FRand();  // so that two players do not move in step
+		Mover = MakeUnique<body::Mover>(bHasBody ? Rig.Skeleton() : body::sampleBody(), *Motion, body::styleOf(TCHAR_TO_UTF8(*Name)), Start, Breath);
 	}
 	Racket->Build(Kit);
-
-	UE_LOG(LogAthlete, Log, TEXT("Body %s, running %s, %d strokes"), bHasBody ? TEXT("yes") : TEXT("no"), bHasRunning ? TEXT("yes") : TEXT("no"), Clips.Num());
+	UE_LOG(LogAthlete, Log, TEXT("%s: body %s, motion %s"), *Name, bHasBody ? *Body->GetSkeletalMeshAsset()->GetName() : TEXT("missing, drawing a figure"), HasMotion() ? TEXT("ready") : TEXT("missing"));
 }
 
-void AAthlete::Follow(const tennis::MatchState& State, const tennis::View& View, int32 Who, float DeltaSeconds)
+void AAthlete::Follow(const MatchState& State, const View& View, int32 Who, float DeltaSeconds)
 {
 	const tennis::View::Body& B = View.body[Who];
-	Frame = Tracker.update(State, View, Who, Clips.GetData(), Clips.Num(), DeltaSeconds);
-	BodyYaw = tennis::turnBody(BodyYaw, State, View, Who, bSidesteps, DeltaSeconds);
-
-	const FRotator FacingNet(0, Who == 0 ? 0 : 180, 0);
-	const FRotator Facing(0, FacingNet.Yaw + FMath::RadiansToDegrees(BodyYaw), 0);
-	const FVector Place = ToUnreal(tennis::toUnrealPos({B.x, 0, B.z})) + FVector(0, 0, HalfHeight);
-	SetActorLocationAndRotation(Place, Facing, false, nullptr, B.cut ? ETeleportType::ResetPhysics : ETeleportType::TeleportPhysics);
-	CastChecked<UAthleteMovement>(GetCharacterMovement())->Report(ToUnreal(tennis::toUnrealPos({B.vx, 0, B.vz})), DeltaSeconds);
-
-	// Ease the body over so that the strings reach the ball.
-	const FVector Nudge = FacingNet.RotateVector(FVector(Frame.nudge.z, Frame.nudge.x, Frame.nudge.y) * tennis::kCm);
-	GetMesh()->SetRelativeLocation(MeshHome + Facing.UnrotateVector(Nudge));
-
-	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
-	if (!Anim)
+	SetActorLocationAndRotation(ToWorld({B.x, 0, B.z}), FRotator(0, Who == 0 ? 0 : 180, 0), false, nullptr, B.cut ? ETeleportType::ResetPhysics : ETeleportType::None);
+	if (!Mover)
 	{
 		return;
 	}
-	if (Frame.started && Recordings.IsValidIndex(Frame.clip))
+	if (B.cut)
 	{
-		// Played at zero speed and placed by hand each frame, so contact cannot drift from the match.
-		Playing = Anim->PlaySlotAnimationAsDynamicMontage(Recordings[Frame.clip], StrokeSlot, 0.14f, 0.28f, 1.0f, 1, -1.0f, Frame.time);
-		if (Playing)
-		{
-			Playing->bEnableAutoBlendOut = false;
-			Anim->Montage_SetPlayRate(Playing, 0.0f);
-		}
+		Mover->cut();
 	}
-	if (Playing && Frame.stopped)
+	Snapshot.read(State, View, Who);
+	const body::Pose& Pose = Mover->update(DeltaSeconds, Snapshot, {View.ball.x, View.ball.y, View.ball.z});
+	Racket->SetRelativeLocationAndRotation(Place(Pose.racketPos), Turn(Pose.racketRot));
+	if (!bHasBody)
 	{
-		Anim->Montage_Stop(0.28f, Playing);
-		Playing = nullptr;
+		DrawFigure(Pose);
 	}
-	else if (Playing && Frame.clip >= 0)
+	else if (UAthleteAnim* Anim = Cast<UAthleteAnim>(Body->GetAnimInstance()))
 	{
-		Anim->Montage_SetPosition(Playing, Frame.time);
+		Rig.Solve(Pose, Anim->Bones);
+	}
+}
+
+// A jointed wooden figure: enough to judge the movement by until a body has been imported.
+void AAthlete::DrawFigure(const body::Pose& Pose)
+{
+	static const TArray<FLimb> Figure = FigureLimbs();
+	TArray<FTransform> Rods, Balls;
+	const auto Ball = [&Balls](const FVector& At, double Radius) { Balls.Add(FTransform(FQuat::Identity, At, FVector(Radius / 50.0))); };
+	for (const FLimb& Limb : Figure)
+	{
+		const FVector A = Place(Pose.pos[Limb.From]), B = Place(Pose.pos[Limb.To]);
+		Rods.Add(Shapes::RodBetween(A, B, Limb.Radius));
+		Ball(A, Limb.Radius);
+		Ball(B, Limb.Radius);
+	}
+	Ball(Place(Pose.pos[body::Head] + Pose.rot[body::Head] * body::V3{0, 0.09, 0.02}), 11.0);
+	if (Limbs->GetInstanceCount() == 0)
+	{
+		Limbs->AddInstances(Rods, false);
+		Joints->AddInstances(Balls, false);
+		return;
+	}
+	Limbs->BatchUpdateInstancesTransforms(0, Rods, false, true, true);
+	Joints->BatchUpdateInstancesTransforms(0, Balls, false, true, true);
+}
+
+void AAthlete::OnHit()
+{
+	if (Mover)
+	{
+		Mover->onHit();
+	}
+}
+
+void AAthlete::OnOpponentHit()
+{
+	if (Mover)
+	{
+		Mover->onOpponentHit();
 	}
 }
 
 FString AAthlete::StrokeName() const
 {
-	return Recordings.IsValidIndex(Frame.clip) ? Recordings[Frame.clip]->GetName() : FString();
+	return Mover ? FString(UTF8_TO_TCHAR(Mover->strokeName())) : FString();
 }
 
-FVector AAthlete::FreeHand() const
+FVector AAthlete::HeldBall()
 {
-	return bHasBody ? GetMesh()->GetSocketLocation(TEXT("hand_l")) : GetActorTransform().TransformPosition(FVector(35, -25, 10));
+	bool bBounced = false;
+	return Mover ? ToWorld(Mover->toWorld(Mover->ballHeld(bBounced))) : GetActorLocation() + FVector(0, 0, 100);
 }
 
 FVector AAthlete::Strings() const

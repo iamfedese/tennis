@@ -37,11 +37,16 @@ namespace Shapes
 		return Component;
 	}
 
-	void Rod(UInstancedStaticMeshComponent* To, const FVector& A, const FVector& B, double Radius)
+	FTransform RodBetween(const FVector& A, const FVector& B, double Radius)
 	{
 		const FVector Along = B - A;
 		const FQuat Turn = FRotationMatrix::MakeFromZ(Along).ToQuat();
-		To->AddInstance(FTransform(Turn, (A + B) * 0.5, FVector(Radius / 50.0, Radius / 50.0, Along.Size() / 100.0)));
+		return FTransform(Turn, (A + B) * 0.5, FVector(Radius / 50.0, Radius / 50.0, Along.Size() / 100.0));
+	}
+
+	void Rod(UInstancedStaticMeshComponent* To, const FVector& A, const FVector& B, double Radius)
+	{
+		To->AddInstance(RodBetween(A, B, Radius));
 	}
 
 	void Box(UInstancedStaticMeshComponent* To, const FVector& Centre, const FVector& Size)

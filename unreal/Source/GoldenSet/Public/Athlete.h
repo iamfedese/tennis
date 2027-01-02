@@ -1,60 +1,50 @@
 #pragma once
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "tennis/swing.h"
+#include "BodyRig.h"
+#include "GameFramework/Actor.h"
+#include "tennis/body.h"
 #include "Athlete.generated.h"
 
-class UAnimMontage;
-class UAnimSequence;
+class UInstancedStaticMeshComponent;
 class URacket;
-class UStaticMeshComponent;
+class USkeletalMeshComponent;
 
-// Movement is decided by the match. This only reports it, in the form running animations expect.
+// A player on court. The match says where and when; the shared body motion in /core says how every bone moves.
 UCLASS()
-class UAthleteMovement : public UCharacterMovementComponent
+class AAthlete : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	UAthleteMovement();
-	void Report(const FVector& NewVelocity, float DeltaSeconds);
-};
+	AAthlete();
 
-UCLASS()
-class AAthlete : public ACharacter
-{
-	GENERATED_BODY()
-
-public:
-	explicit AAthlete(const FObjectInitializer& Init);
-
-	// Loads the body, running movements and strokes named in the project settings.
-	void Dress(const FLinearColor& Kit);
+	// Loads the body named in the project settings. Name: whose way of moving to use.
+	void Dress(const FString& Name, const FLinearColor& Kit);
 	void Follow(const tennis::MatchState& State, const tennis::View& View, int32 Who, float DeltaSeconds);
+	void OnHit();
+	void OnOpponentHit();
 
 	bool HasBody() const { return bHasBody; }
-	bool HasRunning() const { return bHasRunning; }
-	int32 StrokeCount() const { return Clips.Num(); }
-	const tennis::SwingFrame& Swing() const { return Frame; }
+	bool HasMotion() const { return Mover.IsValid(); }
 	FString StrokeName() const;
-	FVector FreeHand() const;
-	FVector Strings() const;
+	FVector HeldBall();       // where the ball is while this player has it
+	FVector Strings() const;  // centre of the strings
+	USkeletalMeshComponent* GetBody() const { return Body; }
 
 private:
+	void DrawFigure(const tennis::body::Pose& Pose);
+
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> StandIn;
+	TObjectPtr<USkeletalMeshComponent> Body;
 	UPROPERTY()
 	TObjectPtr<URacket> Racket;
 	UPROPERTY()
-	TArray<TObjectPtr<UAnimSequence>> Recordings;
+	TObjectPtr<UInstancedStaticMeshComponent> Limbs;
 	UPROPERTY()
-	TObjectPtr<UAnimMontage> Playing;
+	TObjectPtr<UInstancedStaticMeshComponent> Joints;
 
-	TArray<tennis::StrokeClip> Clips;
-	tennis::SwingTracker Tracker;
-	tennis::SwingFrame Frame;
-	FVector MeshHome = FVector::ZeroVector;
-	float BodyYaw = 0;
-	bool bHasBody = false, bHasRunning = false, bSidesteps = false;
+	FBodyRig Rig;
+	TUniquePtr<tennis::body::Mover> Mover;
+	tennis::body::Snapshot Snapshot;
+	bool bHasBody = false;
 };
