@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { pose, mix, HIPS, CHEST, HEAD, RACKET, ARM, KNEE, FOOT, TWO, GRIP, DOWN } from './strokes.js';
 import { makeGrip } from './grip.js';
+import { Carry, Solid } from './solid.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Q = () => new THREE.Quaternion();
@@ -120,14 +121,14 @@ export class Animator {
     this.P0 = pose(); this.L0 = pose(); this.S0 = pose(); this.S1 = pose(); this.T0 = pose(); this.out = pose(); this.hold = pose();
     this.phase = Math.random(); this.turn = 0; this.loco = 0; this.time = Math.random() * 10; this.act = null; this.old = null; this.oldW = 0; this.lunge = 0; this.lungeX = 1;
     this.lastV = V(); this.accel = V(); this.look = V(0, 1.2, 8); this.fix = V(); this.dt = 0; this.split = 9; this.mood = 0; this.air = 0; this.sink = 0; this.plant = 1;
-    this.racketPos = V(); this.racketQ = Q(); this.leftHand = V(); this.root = V(); this.sweet = V(); this.miss = 0;
+    this.swing = Object.fromEntries(SIDES.map((s) => [s, Object.assign(V(), { base: V(), used: 0 })])); this.leftOff = V(); this.racket = new Carry(); this.solid = new Solid(this.legLen); this.racketPos = V(); this.racketQ = Q(); this.leftHand = V(); this.root = V(); this.sweet = V(); this.miss = 0;
     const st = STYLE[char.id] ?? [0, 0, 0, 0], C = strokes, at = (k, i) => C[k][i % C[k].length];
     this.mine = { forehand: at('forehand', st[0]), backhand: at('backhand', st[1]), serve: at('serve', st[2]), ready: at('ready', st[3]), idle: at('idle', st[3]), smash: at('smash', 0), fvolley: at('fvolley', 0), bvolley: at('bvolley', 0), slice: at('slice', 0), chop: at('chop', 0) };
     const c = this.mine.serve, p = c.sample(c.release - 0.1, pose()), z = V(0, 0, 1).applyQuaternion(getQ(p, HIPS)); this.coil = Math.min(0, SIDE_ON - Math.atan2(z.x, z.z));
     this.stance = this.coiled(p, 1); // where the server stands until the ball goes up
   }
 
-  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.x = undefined; } this.lastV.set(0, 0, 0); this.accel.set(0, 0, 0); this.act = this.old = this.carried = null; this.wound = 0; this.lunge = 0; this.char.reset(); }
+  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.x = undefined; } this.lastV.set(0, 0, 0); this.accel.set(0, 0, 0); this.act = this.old = this.carried = null; this.racket.on = false; for (const s of SIDES) this.swing[s].set(0, 0, 0); this.leftOff.set(0, 0, 0); this.wound = 0; this.lunge = 0; this.char.reset(); }
   onHit() { const a = this.act; if (a && a.tau < 0) a.tau = 0; if (a) a.hit = true; }
   onOpponentHit() { this.split = 0; }
 
@@ -356,6 +357,32 @@ export class Animator {
     this.wristL = wr.Left;
     return this.sweet.set(0, GRIP_TO_SWEET, 0).applyQuaternion(this.racketQ).add(this.racketPos);
   }
+  // The racket goes round the body, never through it; the hand gives way where it must.
+  carry(p, most, dt) {
+    this.elbow('Right'); this.elbow('Left');
+    const { W, P } = this, C = this.racket, free = 1 - smooth(0.05, 0.6, this.onRacket ?? 0);
+    if (free > 0) { this.ik('LeftArm', P.LeftArm, v1.copy(this.wristL).add(this.leftOff), this.pole.Left); this.fk('LeftForeArm'); this.fk('LeftHand'); }
+    const hand = this.racketPos.clone(), want = this.racketQ.clone(); this.solid.two = (this.onRacket ?? 0) > 0.5 ? clamp(p[GRIP], 0.10, 0.30) : 0;
+    if (this.onRacket > 0.3) C.h.addScaledVector(this.leftOff, 8 * dt * this.onRacket); C.step(this.solid.build(P, W, free), hand, want, W.Hips, most, dt); this.holdRacket(hand, C);
+    for (let i = 0; i < 6; i++) { // the arm itself moves when the hand does, so look again
+      const moved = this.armClear('Right', C.h); C.push(this.solid.build(P, W, free), hand, 5); this.holdRacket(hand, C);
+      const short = v1.copy(this.racketPos).sub(hand).distanceTo(C.h); if (short > 0.004) C.h.copy(this.racketPos).sub(hand); else if (!moved) break; // out of reach: turn the racket instead
+    }
+  }
+  // Keeps a forearm out of the trunk and the legs: the elbow swings out first, and the hand moves over by what is left.
+  armClear(sd, shift) {
+    const { W, P } = this, n = V(), d = this.solid.forearm(P[sd + 'ForeArm'], P[sd + 'Hand'], v1.copy(this.hand[sd].fin).applyQuaternion(W[sd + 'Hand']), n) + 0.015; if (d <= 0) return false;
+    const w = this.swing[sd], room = this.dt * 15 - w.used; if (room > 0) { const k = Math.min(room, d * 7 * (1.1 - this.solid.along * 0.8)); w.used += k; w.addScaledVector(n, k); w.clampLength(0, 2.5); this.pole[sd].copy(w.base).add(w).normalize(); }
+    shift.addScaledVector(n, Math.min(d, 0.03) * (0.35 + 0.6 * this.solid.along)); return true;
+  }
+  // The elbow remembers how far it had to swing out and comes back gently.
+  elbow(sd) { const w = this.swing[sd]; w.base.copy(this.pole[sd]); w.used = 0; w.multiplyScalar(Math.exp(-5 * this.dt)); this.pole[sd].add(w).normalize(); }
+  holdRacket(hand, C) {
+    const { W, P } = this, RH = this.hand.Right, T = V().copy(hand).add(C.h); this.racketQ.copy(C.q); W.RightHand.copy(C.q).multiply(RH.frame);
+    T.sub(v1.set(0, HEEL, 0).applyQuaternion(C.q)).sub(v1.copy(RH.grip).applyQuaternion(W.RightHand));
+    this.stretch('Right', T); this.ik('RightArm', P.RightArm, T, this.pole.Right); this.fk('RightForeArm'); this.fk('RightHand');
+    this.racketPos.copy(RH.grip).applyQuaternion(W.RightHand).add(P.RightHand).add(v1.set(0, HEEL, 0).applyQuaternion(this.racketQ));
+  }
   stretch(s, T) { // the shoulder goes with the hand before the arm ever runs out
     const { W, P } = this, max = (this.limb[s + 'Arm'].a + this.limb[s + 'Arm'].b) * 0.985, d = v1.copy(T).sub(P[s + 'Arm']), over = d.length() - max;
     if (over <= 0) return; d.normalize();
@@ -473,9 +500,9 @@ export class Animator {
     this.lunge = s.phase === 'Dive' ? Math.max(this.lunge, damp(this.lunge, dive, 22, dt)) : damp(this.lunge, dive, 20, dt);
     if (act && !act.hit) this.solve(act);
     const p = this.compose(tau, this.out);
-    { // nothing snaps round: between strokes the racket is carried, and hips and trunk turn no faster than a body can
+    { // nothing snaps round: hips and trunk turn no faster than a body can
       const hot = act && Math.abs(tau) < 0.34 && act.w > 0.9, far = this.carried; this.carried ??= {};
-      for (const [o, calm, fast] of [[RACKET, 17, 90], [HIPS, 15, 24], [CHEST, 20, 40]]) { const q = getQ(p, o, q1), k = this.carried[o] ??= q.clone(), a = k.angleTo(q), most = (hot ? fast : calm) * dt; if (far && a > most) k.slerp(q, most / a); else k.copy(q); setQ(p, o, k); }
+      for (const [o, calm, fast] of [[HIPS, 15, 24], [CHEST, 20, 40]]) { const q = getQ(p, o, q1), k = this.carried[o] ??= q.clone(), a = k.angleTo(q), most = (hot ? fast : calm) * dt; if (far && a > most) k.slerp(q, most / a); else k.copy(q); setQ(p, o, k); }
     }
     // ---- legs decide how high the hips can be, then the trunk and arms go on top -----------------
     this.feet(dt, s, p, c);
@@ -485,9 +512,10 @@ export class Animator {
     let sw = this.upper(p, hipY, null, true);
     if (act && !act.hit) this.fix.copy(act.err).clampLength(0, 0.30);      // what steps and bends could not reach, the arm does
     if (close > 0) { this.miss = this.fix.length(); sw = this.upper(p, hipY, v4.copy(this.fix).multiplyScalar(close).clone()); }
+    this.legs(p, c, s);
+    this.carry(p, act && Math.abs(tau) < 0.34 && act.w > 0.9 ? 90 : 17, dt);
     this.leftArm(p, s);
     this.head(dt, s, ball, p, toModel, act, tau);
-    this.legs(p, c, s);
     this.twist('Left'); this.twist('Right');
     this.fingers(s);
 
@@ -521,7 +549,8 @@ export class Animator {
       T.lerp(g.sub(v1.copy(LH.grip).applyQuaternion(lq)), on); free.slerp(lq, on);
     }
     const max = (this.limb.LeftArm.a + this.limb.LeftArm.b) * 0.99; this.stretch('Left', T); v1.copy(T).sub(P.LeftArm); if (v1.length() > max) T.copy(P.LeftArm).addScaledVector(v1.normalize(), max);
-    this.ik('LeftArm', P.LeftArm, T, this.pole.Left); this.fk('LeftForeArm'); W.LeftHand.copy(free); this.fk('LeftHand');
+    const put = () => { this.ik('LeftArm', P.LeftArm, T, this.pole.Left); this.fk('LeftForeArm'); W.LeftHand.copy(free); this.fk('LeftHand'); }, off = this.leftOff.multiplyScalar(Math.exp(-8 * this.dt)), T0 = T.clone(), n = on < 1 ? 7 : 5;
+    T.addScaledVector(off, 1 - on); put(); for (let i = 0; i < n && this.armClear('Left', off); i++) { T.copy(T0).addScaledVector(off, 1 - on); put(); }
     this.leftHand.copy(LH.grip).applyQuaternion(W.LeftHand).add(P.LeftHand); this.onRacket = on;
   }
   handFrom(H, fin, palm) { // hand rotation that sends the fingers and the palm where asked
