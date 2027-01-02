@@ -150,13 +150,13 @@ function endReplay() { replay = null; cutT = 0.4; camInit = false; $('#replay').
 const A = new Float32Array(NV), B = new Float32Array(NV);
 
 // ---- pose the world from a (interpolated) simulation view --------------------------------------
-const off = V(); let held = false;
+const off = V(), hb = V(); let held = false;
 const bp = V(), snap = [{}, {}], stepWas = [[0, 0], [0, 0]];
 function present(dt, a, b, u) {
   const L = (k) => a[k] + (b[k] - a[k]) * u; bp.set(L(8), L(9), L(10)); const live = b[17] || b[18];
   for (const i of [0, 1]) {
     const o = 40 + i * 30, s = snap[i], side = i ? -1 : 1, ph = b[1];
-    s.x = L(o); s.z = L(o + 1); s.vx = L(o + 2); s.vz = L(o + 3); s.side = side; s.phase = PHASE[b[o + 4]]; s.phaseT = b[o + 5] - (1 - u) * TICK; s.stroke = STROKE[b[o + 7]]; s.charge = b[o + 8];
+    s.x = L(o); s.z = L(o + 1); s.vx = L(o + 2); s.vz = L(o + 3); s.side = side; s.phase = PHASE[b[o + 4]]; s.toServe = ph === 0 && b[30] === i; s.phaseT = b[o + 5] - (1 - u) * TICK; s.stroke = STROKE[b[o + 7]]; s.charge = b[o + 8];
     s.contact = (s.contact ?? V()).set(b[o + 10], b[o + 11], b[o + 12]); s.ttc = b[o + 13] > 0 ? b[o + 13] + (1 - u) * TICK : b[o + 13]; s.button = b[o + 20]; s.stanceX = b[o + 18]; s.stanceZ = b[o + 19];
     s.soon = b[o + 21] ? Object.assign(s.soon0 ??= { contact: V() }, { ttc: b[o + 22] + (1 - u) * TICK, stroke: STROKE[b[o + 23]], volley: !!b[o + 27] }) : null; if (s.soon) s.soon.contact.set(b[o + 24], b[o + 25], b[o + 26]);
     s.volley = b[20] === 0 && !b[21] && b[17] && side * s.contact.z < side * b[23] - 0.25 && s.stroke !== 'Overhead';
@@ -173,8 +173,7 @@ function present(dt, a, b, u) {
     const ac = anims[i].accel; if (ac && !world.v.night) { const br = -(ac.x * s.vx + ac.z * s.vz) * (1), sp = Math.hypot(s.vx, s.vz); if (br > 22 && sp > 1.4 && time - (s.sl ?? -9) > 0.6) { s.sl = time; const c = side > 0 ? -1 : 1, an = Math.atan2(s.vx, s.vz); if (!replay) world.mark(s.x + s.vx * 0.08, s.z + s.vz * 0.08, 0.075, 0.30 + sp * 0.07, an, 0.9, 1); world.puff(s.x, 0.01, s.z, s.vx * 0.5, s.vz * 0.5, 14, 0.95); sfx.step(s.x, s.z, false, true); void c; } }
   }
   if (b[18] || off.lengthSq() > 1e-7) { const sv = b[30], an = anims[sv], c = sv ? 1 : -1, ps = snap[sv].phase, mine = b[18] && (ps === 'ServeReady' || (ps === 'Toss' && b[17] === 0));
-    const hx = snap[sv].x + an.leftHand.x * c, hy = an.leftHand.y + 0.045, hz = snap[sv].z + an.leftHand.z * c;
-    if (mine) { const u = an.dribble ?? -1; if (u >= 0) { const h0 = an.leftHand.y - 0.05; if (u < 0.28) bp.set(hx, lerp(h0, 0.035, (u / 0.28) ** 1.5), hz); else if (u < 0.62) { const k = (u - 0.28) / 0.34; bp.set(hx, lerp(0.035, h0, 1 - (1 - k) ** 2), hz); } else bp.set(hx, h0, hz); if (u >= 0.28 && (an.wasU ?? 1) < 0.28) { sfx.bounce(5, hx, hz, world.v.night); world.puff(hx, 0.01, hz, 0, 0, 3, 0.3); } an.wasU = u; } else bp.set(hx, hy, hz); off.set(hx, hy, hz); held = true; }
+    if (mine) { const h = an.ballHeld(hb); bp.set(snap[sv].x + h.x * c, h.y, snap[sv].z + h.z * c); if (an.bounced) { sfx.bounce(5, bp.x, bp.z, world.v.night); world.puff(bp.x, 0.01, bp.z, 0, 0, 3, 0.3); } off.copy(bp); held = true; }
     else if (held) { off.sub(bp); if (off.length() > 0.7) off.set(0, 0, 0); held = false; bp.add(off); } else { off.multiplyScalar(Math.exp(-16 * dt)); bp.add(off); } }
   ball.scale.setScalar(replay ? 0.8 : 1);
   ball.visible = !!live || b[1] === OVER; ball.position.copy(bp); ball.rotation.x += b[14] * dt * 0.25; ball.rotation.y += b[15] * dt * 0.25;
@@ -233,7 +232,7 @@ function advance(dt) {
   } else if (mode === 'play' || mode === 'over') {
     if (!paused) { acc = Math.min(acc + dt, 0.1); while (acc >= TICK) { step(); acc -= TICK; } if (wantReplay && cur[1] === OVER && cur[2] > 2.3) beginReplay(); }
     if (!paused && !replay) { present(dt, prev, cur, acc / TICK); drawTrail(!!cur[17] && Math.hypot(cur[11], cur[13]) > 6);
-      const on = cur[1] === OVER && cur[4] >= 0 && cur[2] > 0.95 && cur[2] < 2.45 && !Q.has('noreplay'); if (on !== !!react) { react = on ? { w: points % 3 === 2 && joy < 1 ? 1 - cur[4] : cur[4], x: points % 2 ? 1 : -1, t: 0 } : null; cutT = 0.26; camInit = false; }
+      const on = cur[1] === OVER && cur[4] >= 0 && cur[2] > 0.95 && cur[2] < 2.45 && !Q.has('noreplay'); if (on !== !!react) { react = on ? { w: points % 3 === 2 && joy < 1 ? 1 - cur[4] : cur[4], x: points % 2 ? 1 : -1, t: 0 } : null; $('#call').classList.toggle('low', on); cutT = 0.26; camInit = false; }
       if (react) cameraReact(dt); else { cameraPlay(dt); post.focus(0, 0); } hudFrame(dt); }
   }
   cheerT = Math.max(replay ? 0.5 : cur[1] === 2 ? 0 : 0.10, cheerT - dt * 0.16); cheer += (cheerT - cheer) * Math.min(1, dt * 5); world.U.uCheer.value = cheer; world.update(paused ? 0 : dt, time); crowdAudio(dt, mode === 'play' && (cur[1] === 1 || cur[1] === 2) ? 1 : 0.2);

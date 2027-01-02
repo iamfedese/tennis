@@ -799,7 +799,7 @@ PlayerInput aiInput(MatchState& s, int i) {
     }
 
     if (p.phase == PlayerPhase::ServeReady) {
-        if (p.phaseT > 1.45f) {  // two bounces of the ball, a look up
+        if (p.phaseT > 1.85f) {  // two bounces of the ball, hands together, a look up
             const bool second = s.score.faults > 0;
             const float u = s.rng.unit();
             p.aiButton = second ? kBtnLob : (u < 0.62f ? kBtnTopspin : u < 0.85f ? kBtnSlice : kBtnLob);

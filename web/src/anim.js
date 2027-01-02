@@ -6,6 +6,7 @@
 // Model space: +z faces the net, +x is the player's left. Every bone's rest rotation is identity.
 import * as THREE from 'three';
 import { pose, mix, HIPS, CHEST, HEAD, RACKET, ARM, KNEE, FOOT, TWO, GRIP, DOWN } from './strokes.js';
+import { makeGrip } from './grip.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Q = () => new THREE.Quaternion();
@@ -29,11 +30,14 @@ const setV = (p, o, v) => { p[o] = v.x; p[o + 1] = v.y; p[o + 2] = v.z; };
 const turnPart = (p, o, q) => setQ(p, o, getQ(p, o, q1).premultiply(q));
 
 export const GRIP_TO_SWEET = 0.48;
+const HEEL = 0.027; // the end of the handle sits in the heel of the hand
 
 // Which recordings each player moves like: forehand, backhand, serve, ready stance.
 const STYLE = { velasco: [0, 0, 0, 0], osei: [2, 1, 1, 1], arato: [1, 1, 2, 2], dahlgren: [3, 0, 1, 0], lindqvist: [0, 1, 0, 1], moreau: [1, 0, 2, 2], okafor: [2, 0, 1, 1], tanaka: [3, 1, 0, 0] };
 // Where the strings usually are when the ball is struck [left, up, front]; how far the feet may go to get there.
+const BOUNCE = 0.66;
 const SERVE_AT = V(-0.14, 2.62, 0.55);
+const SIDE_ON = -0.95; // a server stands side-on, belly toward the net post
 
 // ---- Skeleton helper ----------------------------------------------------------------------
 const SPINE = ['Spine', 'Spine1', 'Spine2'];
@@ -101,8 +105,8 @@ export class Animator {
       const w = this.rest[s + 'Hand'], idx = this.rest[s + 'HandIndex1'], pk = this.rest[s + 'HandPinky1'], mid = this.rest[s + 'HandMiddle1'];
       const fin = mid.clone().sub(w).normalize(), across = idx.clone().sub(pk).normalize();
       const palm = V().crossVectors(fin, across).multiplyScalar(s === 'Right' ? -1 : 1).normalize();
-      const y = across.clone().addScaledVector(fin, 0.85).normalize(); // the handle lies diagonally across the palm
-      this.hand[s] = { frame: basis(y, palm).invert(), grip: mid.clone().sub(w).multiplyScalar(0.86).addScaledVector(palm, 0.028), axis: across, sign: 1, palm, fin };
+      const hold = makeGrip(this.rest, s), y = hold.y;
+      this.hand[s] = { frame: basis(y, palm).invert(), hold, grip: hold.at, axis: across, sign: 1, palm, fin };
       // curl direction: fingers must rotate toward the palm
       const test = fin.clone().applyAxisAngle(across, 0.5).dot(palm);
       this.hand[s].sign = test > 0 ? 1 : -1;
@@ -119,9 +123,11 @@ export class Animator {
     this.racketPos = V(); this.racketQ = Q(); this.leftHand = V(); this.root = V(); this.sweet = V(); this.miss = 0;
     const st = STYLE[char.id] ?? [0, 0, 0, 0], C = strokes, at = (k, i) => C[k][i % C[k].length];
     this.mine = { forehand: at('forehand', st[0]), backhand: at('backhand', st[1]), serve: at('serve', st[2]), ready: at('ready', st[3]), idle: at('idle', st[3]), smash: at('smash', 0), fvolley: at('fvolley', 0), bvolley: at('bvolley', 0), slice: at('slice', 0), chop: at('chop', 0) };
+    const c = this.mine.serve, p = c.sample(c.release - 0.1, pose()), z = V(0, 0, 1).applyQuaternion(getQ(p, HIPS)); this.coil = Math.min(0, SIDE_ON - Math.atan2(z.x, z.z));
+    this.stance = this.coiled(p, 1); // where the server stands until the ball goes up
   }
 
-  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.x = undefined; } this.lastV.set(0, 0, 0); this.accel.set(0, 0, 0); this.act = this.old = null; this.lunge = 0; this.char.reset(); }
+  resetFeet() { for (const f of Object.values(this.foot)) { f.init = false; f.locked = false; f.x = undefined; } this.lastV.set(0, 0, 0); this.accel.set(0, 0, 0); this.act = this.old = this.carried = null; this.wound = 0; this.lunge = 0; this.char.reset(); }
   onHit() { const a = this.act; if (a && a.tau < 0) a.tau = 0; if (a) a.hit = true; }
   onOpponentHit() { this.split = 0; }
 
@@ -238,7 +244,7 @@ export class Animator {
   // The recorded pose at a moment of the stroke, already stepping, bending and reaching for this ball.
   corrected(a, tau, out) {
     a.clip.sample(tau, out);
-    const big = a.kind === 'serve' || a.kind === 'smash';
+    const big = a.kind === 'serve' || a.kind === 'smash'; if (a.kind === 'serve') this.coiled(out, 1 - smooth(-0.52, -0.10, tau));
     const e = smooth(big ? -0.22 : -0.5, -0.03, tau) * (1 - smooth(0.06, big ? 0.3 : 0.5, tau)), b = smooth(-0.62, -0.06, tau) * (1 - smooth(0.12, 0.8, tau));
     out[0] += a.O.x * b; out[1] += a.O.z * b;
     const d = a.drop * b / this.legLen;
@@ -252,6 +258,52 @@ export class Animator {
     return out;
   }
 
+  // The whole body turned away from the net around the front foot; it unwinds into the ball.
+  coiled(p, k) {
+    const a = this.coil * k; if (a > -1e-3) return p; const q = yaw(a), L = FOOT.Left, x = p[L], z = p[L + 2];
+    for (const o of [HIPS, CHEST, HEAD, RACKET]) turnPart(p, o, q);
+    for (const o of [ARM.Left, ARM.Left + 3, ARM.Right, ARM.Right + 3, KNEE.Left, KNEE.Right]) setV(p, o, getV(p, o, v1).applyQuaternion(q));
+    for (const s of SIDES) { const o = FOOT[s]; v1.set(p[o], 0, p[o + 2]).applyQuaternion(q); p[o] = v1.x; p[o + 2] = v1.z; p[o + 3] += a; }
+    p[0] += (x - p[L]) * this.legLen; p[1] += (z - p[L + 2]) * this.legLen; return p;
+  }
+
+  // Between points: the racket carried in one hand beside the leg, the other arm loose. low = 1: beaten, racket left to hang.
+  standing(I, low) {
+    const f = v1.set(0, 0, 1).applyQuaternion(getQ(I, CHEST, q1)), F = yaw(Math.atan2(f.x, f.z)), dir = (x, y, z) => v1.set(x, y, z).normalize().applyQuaternion(F), sway = Math.sin(this.time * 1.1) * 0.02, m = (a, b) => a + (b - a) * low;
+    setV(I, ARM.Right, dir(-0.25, -0.96, m(-0.06, -0.02) + sway)); setV(I, ARM.Right + 3, dir(-0.16, -0.93, m(0.36, 0.20) + sway));
+    setQ(I, RACKET, basis(dir(m(-0.10, -0.06), m(-0.62, -0.93), m(0.78, 0.36) + sway * 2).clone(), dir(0.98, -0.05, 0.10).clone()));
+    setV(I, ARM.Left, dir(0.24, -0.96, 0.02 - sway)); setV(I, ARM.Left + 3, dir(0.10, -0.95, 0.28 - sway)); I[TWO] = 0;
+  }
+
+  // Before the serve. down = 1: bent over the bouncing ball, racket arm hanging loose behind, strings trailing. down = 0: up
+  // again, ball against the strings, racket pointing where the serve will go. push: the hand sends the ball down.
+  address(I, down, push) {
+    I.set(this.stance); const th = SIDE_ON, F = yaw(th), br = Math.sin(this.time * 1.5) * 0.012, D = this.T1 ??= pose();
+    const dir = (x, y, z) => v1.set(x, y, z).normalize().applyQuaternion(F), turn = (p, o, y, x) => setQ(p, o, yaw(th + y).multiply(q2.setFromAxisAngle(X1, x)));
+    D.set(I);
+    // up
+    turn(I, HIPS, 0.06, 0.05); turn(I, CHEST, 0.20, 0.17 + br); turn(I, HEAD, 0.6, 0.1); I[2] = 0.975;
+    setV(I, ARM.Right, dir(-0.16, -0.95, 0.20)); setV(I, ARM.Right + 3, dir(0.42, -0.14 + br, 0.88)); setQ(I, RACKET, basis(dir(0.76, 0.26, 0.60).clone(), dir(0.62, -0.25, -0.70).clone()));
+    setV(I, ARM.Left, dir(0.22, -0.90, 0.36)); setV(I, ARM.Left + 3, dir(0.10, 0.05, 0.95)); I[TWO] = 1; I[GRIP] = 0.30;
+    if (down < 0.01) return I;
+    // over the ball
+    turn(D, HIPS, 0, 0.30 + 0.02 * push); turn(D, CHEST, -0.16, 0.66 + 0.06 * push); turn(D, HEAD, 0, 0.85); D[2] = 0.955 - 0.012 * push; D[0] -= 0.05 * Math.sin(th); D[1] -= 0.05 * Math.cos(th);
+    for (const s of SIDES) { const o = FOOT[s]; D[o] += 0.05 * Math.sin(th) / this.legLen; D[o + 2] += 0.05 * Math.cos(th) / this.legLen; } // hips go back, feet stay
+    setV(D, ARM.Left, dir(0.06, -0.96, 0.22 + 0.05 * push)); setV(D, ARM.Left + 3, dir(0.02, -0.50 - 0.45 * push, 0.72 - 0.42 * push));
+    const sway = Math.sin(this.time * 2.1) * 0.03 + 0.04 * push;
+    setV(D, ARM.Right, dir(-0.40, -0.70, -0.60 - sway)); setV(D, ARM.Right + 3, dir(-0.24, -0.72, -0.62 - sway)); setQ(D, RACKET, basis(dir(-0.16, -0.97, -0.08 - sway * 1.5).clone(), dir(0.96, -0.12, -0.10).clone()));
+    D[TWO] = 0; return mix(I, D, down);
+  }
+
+  // The ball while the server has it: in the fingers, against the strings, or on its way to the court and back. Model space.
+  ballHeld(o) {
+    const u = this.dribble, n = v1.copy(this.hand.Left.palm).applyQuaternion(this.W.LeftHand); o.copy(this.leftHand).addScaledVector(n, 0.026);
+    if (this.onRacket > 0) o.lerp(v2.set(0, 0.31, 0.046).applyQuaternion(this.racketQ).add(this.racketPos), this.onRacket);
+    this.bounced = false; if (u < 0) { this.wasU = 1; return o; }
+    const h = o.y, r = 0.0335; if (u < 0.28) o.y = h + (r - h) * (u / 0.28) ** 1.35; else if (u < 0.62) { const k = (u - 0.28) / 0.34; o.y = r + (h - r) * (1 - (1 - k) ** 2); }
+    this.bounced = u >= 0.28 && (this.wasU ?? 1) < 0.28; this.wasU = u; return o;
+  }
+
   // Everything mixed for one moment of the current stroke.
   compose(tau, out) {
     out.set(this.P0);
@@ -263,8 +315,8 @@ export class Animator {
     if (ll > 0.1 && this.lunge < 0.5) { const q = Q().setFromAxisAngle(la.normalize(), ll * 0.010 * (1 - (this.act ? this.act.w * smooth(0.3, 0, Math.abs(tau)) : 0))); turnPart(out, HIPS, q); turnPart(out, CHEST, q); }
     turnPart(out, CHEST, Q().setFromAxisAngle(X1, Math.sin(this.time * 1.9) * 0.008));
     // shoulders can only turn so far past the hips; beyond that the hips come along
-    const f = (o) => { const d = v1.set(0, 0, 1).applyQuaternion(getQ(out, o, q1)); return Math.atan2(d.x, d.z); }, d = wrap(f(CHEST) - f(HIPS)), over = Math.abs(d) - 1.05;
-    if (over > 0) turnPart(out, HIPS, yaw(Math.sign(d) * over));
+    const f = (o) => { const d = v1.set(0, 0, 1).applyQuaternion(getQ(out, o, q1)); return Math.atan2(d.x, d.z); }, e = wrap(f(CHEST) - f(HIPS)), d = Math.abs(e) > 2 && e * (this.wound ?? 0) < 0 ? e + Math.sign(this.wound) * 2 * Math.PI : e, over = Math.abs(d) - 1.05; // and keep coming the same way round
+    if (tau !== 0) this.wound = d; if (over > 0) turnPart(out, HIPS, yaw(Math.sign(d) * over));
     return out;
   }
   planted(a) { return a.kind === 'serve' ? 1 : Math.max(this.plant, this.diving ? 1 : this.lunge); } // in a lunge the whole body goes with the stroke
@@ -300,7 +352,7 @@ export class Animator {
     this.stretch('Right', wr.Right);
     this.ik('RightArm', P.RightArm, wr.Right, this.pole.Right); this.fk('RightForeArm');
     getQ(p, RACKET, this.racketQ); W.RightHand.copy(this.racketQ).multiply(RH.frame); this.fk('RightHand');
-    this.racketPos.copy(RH.grip).applyQuaternion(W.RightHand).add(P.RightHand);
+    this.racketPos.copy(RH.grip).applyQuaternion(W.RightHand).add(P.RightHand).add(v1.set(0, HEEL, 0).applyQuaternion(this.racketQ));
     this.wristL = wr.Left;
     return this.sweet.set(0, GRIP_TO_SWEET, 0).applyQuaternion(this.racketQ).add(this.racketPos);
   }
@@ -379,22 +431,22 @@ export class Animator {
     const vx = s.vx * c, vz = s.vz * c, spd = this.spd = Math.hypot(vx, vz);
 
     // ---- the ground state: bouncing ready, standing about, cheering -------------------------
-    const B = this.P0, rest = s.idle || s.mood || s.phase === 'ServeReady';
+    const B = this.P0, serving = (s.toServe && spd < 1) || s.phase === 'ServeReady' || s.phase === 'Toss', rest = s.idle || s.mood || serving;
     this.mood = damp(this.mood, rest ? 1 : 0, 6, dt);
     this.mine.ready.sample(this.time * 0.92, B); B[2] -= 0.045; turnPart(B, CHEST, q2.setFromAxisAngle(X1, 0.16));
     if (this.split < 0.55) { const u = this.split, h = 0.11 * Math.sin(clamp((u - 0.05) / 0.28, 0, 1) * Math.PI), land = 0.10 * smooth(0.28, 0.38, u) * (1 - smooth(0.38, 0.55, u)); B[2] += (h - land) ; B[FOOT.Left + 1] += h; B[FOOT.Right + 1] += h; for (const f of SIDES) B[FOOT[f]] *= 1 + 0.25 * smooth(0.1, 0.33, u) * (1 - smooth(0.4, 0.55, u)); } // split step as the opponent hits
+    { // two bounces, a look up; anyone who waits longer bounces it again. Never in the way of an early toss
+      let t = this.ready = s.phase === 'ServeReady' ? (this.ready ?? 0) + dt : 0; if (t > 3.4) t = (t - 3.4) % 3.85 - 0.45;
+      const n = Math.floor((t - 0.05) / BOUNCE); this.dribble = s.phase === 'ServeReady' && t > 0.05 && n < 2 ? (t - 0.05) % BOUNCE : -1;
+      this.dw = damp(this.dw ?? 0, s.toServe || (s.phase === 'ServeReady' && t < 0.02 + 2 * BOUNCE) ? 1 : 0, s.toServe ? 9 : 11, dt);
+    }
     if (this.mood > 0.01) {
       const I = this.T0; this.mine.idle.sample(this.time, I);
-      if (s.phase === 'ServeReady' || this.wasServe) { const k = this.mine.serve; k.sample(k.release - 0.42 + Math.sin(this.time * 1.5) * 0.02, I); this.wasServe = s.phase === 'ServeReady' || this.mood > 0.5 && !s.idle && !s.mood; }
-      else if (s.mood > 0) this.cheer(I, s.big); else if (s.mood < 0) { const d = Q().setFromAxisAngle(X1, 0.20); turnPart(I, CHEST, d); turnPart(I, HEAD, Q().setFromAxisAngle(X1, 0.45)); }
+      if (serving || this.wasServe) { const u = this.dribble < 0 ? 0.62 : this.dribble; this.address(I, this.dw, smooth(0, 0.08, u) * (1 - smooth(0.16, 0.54, u))); this.wasServe = serving || this.mood > 0.5 && !s.idle && !s.mood; }
+      else if (s.mood > 0) this.cheer(I, s.big); else this.standing(I, s.mood < 0 ? 1 : 0);
+      if (s.mood < 0 && !serving && !this.wasServe) { const d = Q().setFromAxisAngle(X1, 0.20); turnPart(I, CHEST, d); turnPart(I, HEAD, Q().setFromAxisAngle(X1, 0.45)); }
       mix(B, I, this.mood);
     } else this.wasServe = false;
-
-    { // bounce the ball before serving: two bounces, a look up, and it is never in the way of an early toss
-      const t = this.ready = s.phase === 'ServeReady' ? (this.ready ?? 0) + dt : 0, P1 = 0.66, n = Math.floor((t - 0.05) / P1); this.dribble = t > 0.05 && n < 2 ? (t - 0.05) % P1 : -1;
-      const w = s.phase === 'ServeReady' ? smooth(0, 0.16, t) * (1 - smooth(1.30, 1.55, t)) : 0; this.dw = damp(this.dw ?? 0, w, 18, dt);
-      if (this.dw > 0.01) { const u = this.dribble < 0 ? 0.62 : this.dribble, push = smooth(0, 0.07, u) * (1 - smooth(0.14, 0.52, u)), I = this.S1c ??= pose(); I.set(B); turnPart(I, CHEST, q2.setFromAxisAngle(X1, 0.16 + 0.05 * push)); setV(I, ARM.Left, v1.set(0.10, -0.95, 0.30 + 0.05 * push).normalize()); setV(I, ARM.Left + 3, v1.set(0.02, -0.30 - 0.50 * push, 0.95).normalize()); I[TWO] = 0; mix(B, I, this.dw, 0); }
-    }
 
     // ---- locomotion --------------------------------------------------------------------------
     const swing = s.phase === 'Commit' || s.phase === 'Dive', moveA = Math.atan2(vx, vz);
@@ -421,9 +473,9 @@ export class Animator {
     this.lunge = s.phase === 'Dive' ? Math.max(this.lunge, damp(this.lunge, dive, 22, dt)) : damp(this.lunge, dive, 20, dt);
     if (act && !act.hit) this.solve(act);
     const p = this.compose(tau, this.out);
-    { // between strokes the racket is carried round, never snapped round
-      const q = getQ(p, RACKET, q1), k = this.carried ??= q.clone(), a = k.angleTo(q), most = (act && Math.abs(tau) < 0.34 && act.w > 0.9 ? 90 : 17) * dt;
-      if (a > most) k.slerp(q, most / a); else k.copy(q); setQ(p, RACKET, k);
+    { // nothing snaps round: between strokes the racket is carried, and hips and trunk turn no faster than a body can
+      const hot = act && Math.abs(tau) < 0.34 && act.w > 0.9, far = this.carried; this.carried ??= {};
+      for (const [o, calm, fast] of [[RACKET, 17, 90], [HIPS, 15, 24], [CHEST, 20, 40]]) { const q = getQ(p, o, q1), k = this.carried[o] ??= q.clone(), a = k.angleTo(q), most = (hot ? fast : calm) * dt; if (far && a > most) k.slerp(q, most / a); else k.copy(q); setQ(p, o, k); }
     }
     // ---- legs decide how high the hips can be, then the trunk and arms go on top -----------------
     this.feet(dt, s, p, c);
@@ -465,7 +517,7 @@ export class Animator {
     if (s.mood > 0) palm.set(-0.35, 0.15, -1).applyQuaternion(W.Spine2); // knuckles out
     const free = this.handFrom(LH, fore, palm);
     if (on > 0.001) {
-      const g = this.racketPos.clone().addScaledVector(ry, clamp(p[GRIP], 0.10, 0.30)), lq = basis(ry, rn.clone().multiplyScalar(-1)).multiply(LH.frame); // palms face each other
+      const g = this.racketPos.clone().addScaledVector(ry, clamp(p[GRIP], 0.10, 0.30)).addScaledVector(rn, hold ? 0.055 : 0), lq = basis(ry, rn.clone().multiplyScalar(-1)).multiply(LH.frame); // palms face each other
       T.lerp(g.sub(v1.copy(LH.grip).applyQuaternion(lq)), on); free.slerp(lq, on);
     }
     const max = (this.limb.LeftArm.a + this.limb.LeftArm.b) * 0.99; this.stretch('Left', T); v1.copy(T).sub(P.LeftArm); if (v1.length() > max) T.copy(P.LeftArm).addScaledVector(v1.normalize(), max);
@@ -483,7 +535,7 @@ export class Animator {
     this.look.lerp(eye, 1 - Math.exp(-(act && Math.abs(tau) < 0.25 ? 22 : 11) * dt));
     this.fk('Head');
     const dir = v1.copy(this.look).sub(P.Head).normalize(), f = v2.set(0, 0, 1).applyQuaternion(W.Spine2), cy = Math.atan2(f.x, f.z), up = v3.set(0, 1, 0).applyQuaternion(W.Spine2).clone();
-    const hy = clamp(wrap(Math.atan2(dir.x, dir.z) - cy), -1.2, 1.2), pitch = clamp(-Math.asin(clamp(dir.y, -0.8, 0.9)), -0.95, 0.65);
+    const hy = clamp(wrap(Math.atan2(dir.x, dir.z) - cy), -1.2, 1.2), pitch = clamp(-Math.asin(clamp(dir.y, -0.95, 0.9)), -0.95, 0.65 + 0.4 * (this.mood > 0.3 ? this.dw : 0));
     const q = Q().setFromEuler(new THREE.Euler(pitch, cy + hy, 0, 'YXZ')), tilt = Q().setFromUnitVectors(UP, up); q.premultiply(Q().slerp(tilt, 0.25));
     q.slerp(getQ(p, HEAD, q2), s.mood < 0 ? 0.9 : 0.25);
     this.headQ ??= q.clone(); this.headQ.slerp(q, 1 - Math.exp(-18 * dt));
@@ -545,6 +597,8 @@ export class Animator {
       const H = this.hand[side];
       for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) { const n = `${side}Hand${f}${i}`; this.B[n]?.quaternion.setFromAxisAngle(H.axis, H.sign * curl * [0.95, 1.15, 0.7][i - 1]); }
       for (let i = 1; i <= 3; i++) this.B[`${side}HandThumb${i}`]?.quaternion.setFromAxisAngle(H.thumb, Math.min(curl, 1.25) * [0.42, 0.50, 0.55][i - 1]);
+      const k = side === 'Right' ? 1 : this.onRacket * (1 - 0.6 * smooth(0.18, 0.28, this.out[GRIP])); // firm on the handle, light on the throat
+      if (k > 0) for (const n in H.hold.pose) this.B[side + 'Hand' + n]?.quaternion.slerp(H.hold.pose[n], k);
     }
   }
 

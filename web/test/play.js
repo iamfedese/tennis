@@ -18,13 +18,14 @@ export function play({ wasm, chars, motion, strokes, seconds, seed, surface, onF
     for (const i of [0, 1]) {
       const o = 40 + i * 30, s = snap[i], side = i ? -1 : 1;
       Object.assign(s, { x: b[o], z: b[o + 1], vx: b[o + 2], vz: b[o + 3], side, phase: PH[b[o + 4]], phaseT: b[o + 5], stroke: ST[b[o + 7]], charge: b[o + 8], ttc: b[o + 13], button: b[o + 20], stanceX: b[o + 18], stanceZ: b[o + 19] });
-      s.contact = (s.contact ?? V()).set(b[o + 10], b[o + 11], b[o + 12]);
+      s.toServe = b[1] === 0 && b[30] === i; s.contact = (s.contact ?? V()).set(b[o + 10], b[o + 11], b[o + 12]);
       s.volley = b[20] === 0 && !b[21] && b[17] && side * s.contact.z < side * b[23] - 0.25 && s.stroke !== 'Overhead'; if (s.phase === 'Commit' && s.was === 'Commit') s.volley = s.v0; s.v0 = s.volley; s.was = s.phase;
       s.soon = b[o + 21] ? { ttc: b[o + 22], stroke: ST[b[o + 23]], volley: !!b[o + 27], contact: V(b[o + 24], b[o + 25], b[o + 26]) } : null;
       if (s.phase === 'Toss') { const t = s.ttc; s.serveContact = (s.serveContact ?? V()).set(ball.x + b[11] * t, ball.y + b[12] * t - 4.9 * t * t, ball.z + b[13] * t); }
       const over = b[1] === 3 || b[1] === 4; s.mood = over && b[2] > 0.45 ? (b[4] === i ? 1 : -1) : 0; s.idle = false;
       an[i].update(1 / 60, s, ball);
     }
+    { const sv = b[30], c = sv ? 1 : -1; if (b[18] && (snap[sv].phase === 'ServeReady' || (snap[sv].phase === 'Toss' && !b[17]))) { an[sv].ballHeld(ball); ball.x = snap[sv].x + ball.x * c; ball.z = snap[sv].z + ball.z * c; } }
     onFrame({ f, an, chars, snap, ball, hits, cut, view });
   }
 }
