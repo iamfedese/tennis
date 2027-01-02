@@ -150,6 +150,16 @@ void initMatch(MatchState& s, const MatchConfig& cfg);
 void step(MatchState& s, const PlayerInput in[2]);
 uint32_t hashState(const MatchState& s);  // gameplay fields only
 
+// Where and when this player will probably meet the ball. For animation: real players turn and take the racket
+// back as soon as they read the shot, long before the match commits to the stroke. Never feeds back into the match.
+struct Expected {
+    bool ok = false, volley = false;
+    Stroke stroke = Stroke::Forehand;
+    float time = 0;
+    Vec3 contact;
+};
+Expected expectHit(const MatchState& s, int who);
+
 // Exposed for tests, tools and AI
 void integrateBall(Ball& b, float dt);
 bool bounceBall(Ball& b, const SurfaceParams& sp);

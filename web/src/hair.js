@@ -110,7 +110,7 @@ export class Hair {
       const u = (s + 1) / n;
       for (let i = 2; i < NODES; i++) {
         const g = was[i].clone().lerp(goal[i], u), p = T.p[i], v = T.v[i], k = T.stiff * (1 + 2.5 * (NODES - 1 - i) / NODES);
-        v.addScaledVector(g.sub(p), k * h).multiplyScalar(Math.exp(-(T.stiff > 100 ? 14 : 2.6) * h)); v.y -= (T.stiff > 100 ? 0 : 5.5) * h; v.x += (wind.x - v.x) * 0.5 * h; v.z += (wind.z - v.z) * 0.5 * h;
+        v.addScaledVector(g.sub(p), k * h).multiplyScalar(Math.exp(-(T.stiff > 100 ? 14 : 4.5) * h)); v.y -= (T.stiff > 100 ? 0 : 9.8) * h; v.x += (wind.x - v.x) * 0.5 * h; v.z += (wind.z - v.z) * 0.5 * h;
         const o = p.clone(); p.addScaledVector(v, h); T.o ??= []; T.o[i] = o;
       }
       for (const i of [0, 1]) T.p[i].copy(was[i]).lerp(goal[i], u);

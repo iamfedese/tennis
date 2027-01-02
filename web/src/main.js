@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { loadCharacter } from './character.js';
 import { Animator } from './anim.js';
+import { loadStrokes } from './strokes.js';
 import { makeRacket } from './racket.js';
 import { World, VENUES, loadArena, loadVenue } from './world.js';
 import { Post } from './post.js';
@@ -33,7 +34,7 @@ function stuck(m) { mode = 'stuck'; $('#load').hidden = false; $('#load').style.
 $('#retry').onclick = () => location.reload();
 
 if (Q.has('noao')) post.ao.enabled = false;
-let world, sim, view, chars = {}, roster, motion, arena, mode = 'load', players = [], anims = [], rackets = [], cfg = null;
+let world, sim, view, chars = {}, roster, motion, strokes, arena, mode = 'load', players = [], anims = [], rackets = [], cfg = null;
 let cur = new Float32Array(NV), prev = new Float32Array(NV), evSeen = 0, acc = 0, time = 0, cheer = 0.1, cheerT = 0.1, human = [1, 0], lastReplay = -3, points = 0, paused = false, menuPick = 0, callT = 0, tipT = 0, speedT = 0, cutT = 0, tick = 0;
 const REC = 1500, rec = new Float32Array(REC * NV), recEv = []; let recN = 0, replay = null, rallyStart = 0;
 const progress = (p, m) => { $('#bar').style.width = p * 100 + '%'; if (m) $('#loadmsg').textContent = m; };
@@ -45,6 +46,17 @@ ball.castShadow = true; scene.add(ball);
 const TR = 13, trailPos = Array.from({ length: TR }, () => V()), trail = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uA: { value: 0 } }, vertexShader: 'attribute float a; varying float k; void main() { k = a; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float k; uniform float uA; void main() { gl_FragColor = vec4(vec3(1.0, 1.0, 0.72) * 1.2, k * k * uA); }' }));
 { const g = trail.geometry; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TR * 6), 3)); g.setAttribute('a', new THREE.Float32BufferAttribute(Array.from({ length: TR * 2 }, (_, i) => 1 - (i >> 1) / (TR - 1)), 1)); const I = []; for (let i = 0; i < TR - 1; i++) I.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(I); trail.frustumCulled = false; trail.renderOrder = 5; scene.add(trail); }
 const spot = new THREE.Mesh(new THREE.RingGeometry(0.20, 0.235, 40), new THREE.MeshBasicMaterial({ color: '#f2ffb0', transparent: true, opacity: 0, depthWrite: false })); spot.rotation.x = -Math.PI / 2; spot.position.y = 0.012; spot.renderOrder = 2; scene.add(spot);
+
+// A swung racket is a blur on film: sweep the head from where it was when the shutter opened to where it is now.
+const SM = 14, sweep = [0, 1].map(() => { const g = new THREE.BufferGeometry(), I = []; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SM * 9), 3)); const uv = []; for (let i = 0; i < SM; i++) for (let k = 0; k < 3; k++) uv.push(i / (SM - 1), k / 2); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); for (let i = 0; i < SM - 1; i++) for (let k = 0; k < 2; k++) { const a = i * 3 + k; I.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } g.setIndex(I);
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color('#ffffff') } }, vertexShader: 'varying vec2 k; void main() { k = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 k; uniform float uA; uniform vec3 uC; void main() { float e = abs(k.y * 2.0 - 1.0); gl_FragColor = vec4(uC, uA * k.x * k.x * (0.55 * smoothstep(0.0, 0.5, 1.0 - e) + 0.45 * smoothstep(0.5, 0.92, e) * smoothstep(1.0, 0.95, e))); }' })); m.frustumCulled = false; m.renderOrder = 4; m.userData.noAO = true; scene.add(m); return { m, p: V(), q: new THREE.Quaternion(), ok: false }; });
+const sq = new THREE.Quaternion(), sp0 = V(), sp1 = V(), sq1 = new THREE.Quaternion();
+function smear(i, dt) {
+  const S = sweep[i], r = rackets[i], c = snap[i].side > 0 ? -1 : 1, yq = sq.setFromAxisAngle(sp0.set(0, 1, 0), c < 0 ? Math.PI : 0); sp1.copy(r.position).applyQuaternion(yq); sp1.x += snap[i].x; sp1.z += snap[i].z; sq1.copy(yq).multiply(r.quaternion);
+  const tip = S.ok ? S.p.distanceTo(sp1) + S.q.angleTo(sq1) * 0.6 : 0, v = tip / Math.max(dt, 1e-3), u = S.m.material.uniforms; u.uA.value = S.ok && tip < 2.2 && dt > 0 ? 0.30 * clamp((v - 9) / 16, 0, 1) : 0; S.m.visible = u.uA.value > 0.01;
+  if (S.m.visible) { u.uC.value.setScalar(world.v.night ? 0.5 : 0.62); const a = S.m.geometry.attributes.position, p = V(), q = new THREE.Quaternion(), w = V(); for (let n = 0; n < SM; n++) { const t = n / (SM - 1); p.copy(S.p).lerp(sp1, t); q.copy(S.q).slerp(sq1, t); [0.30, 0.47, 0.65].forEach((y, k) => { w.set(0, y, 0).applyQuaternion(q).add(p); a.setXYZ(n * 3 + k, w.x, w.y, w.z); }); } a.needsUpdate = true; }
+  S.p.copy(sp1); S.q.copy(sq1); S.ok = true;
+}
 
 // ---- input ----------------------------------------------------------------------------------
 const keys = new Set(), tp = { x: 0, y: 0, b: 0 };
@@ -82,12 +94,12 @@ function need(ids, venue, go) { // runs `go` now if everything is here, otherwis
 let watchT = 0; function watch() { if (hi) return; starting(true); clearTimeout(watchT); watchT = setTimeout(() => { if (mode !== 'stuck') starting(false); }, 12000); } // a phone that kills the page in this window gets the lightest mode next time
 addEventListener('pagehide', () => { if (mode !== 'stuck' && mode !== 'load') starting(false); });
 function failed(e) { console.error(e); stuck(`Could not start: ${e.message}`); }
-function place(ids) { players.forEach((c) => scene.remove(c.root)); rackets.forEach((r) => r.removeFromParent()); players = ids.map((i) => chars[i]); anims = players.map((c) => new Animator(c, motion)); rackets = players.map((c) => { const r = makeRacket(c.cfg.kit.racket); c.root.add(r); scene.add(c.root); return r; }); }
+function place(ids) { players.forEach((c) => scene.remove(c.root)); rackets.forEach((r) => r.removeFromParent()); players = ids.map((i) => chars[i]); anims = players.map((c) => new Animator(c, motion, strokes)); rackets = players.map((c) => { const r = makeRacket(c.cfg.kit.racket); c.root.add(r); scene.add(c.root); return r; }); }
 function startMatch(o) {
   if (!Q.has('t')) watch(); cfg = o; setVenue(o.venue); place([o.p0, o.p1]); human = o.mode === 'cpu' ? [1, 0] : o.mode === 'two' ? [1, 1] : [0, 0];
   [o.p0, o.p1].forEach((p, i) => sim.tn_stats(i, ...CAST[p].s, 0));
   sim.tn_init(o.seed ?? (Math.random() * 1e9) | 0, VENUES[o.venue].surface, o.games, 1, human[0] ? 0 : 1, human[1] ? 0 : 1, o.skill, o.mode === 'demo' ? o.skill : 0.7);
-  cur.set(view.subarray(0, NV)); prev.set(cur); evSeen = cur[7]; recN = tick = points = 0; recEv.length = 0; lastReplay = -3; replay = null; rallyStart = 0; acc = 0; paused = false; mode = 'play'; cutT = 0.5; camInit = false;
+  cur.set(view.subarray(0, NV)); prev.set(cur); evSeen = cur[7]; recN = tick = points = 0; recEv.length = 0; lastReplay = -3; replay = react = null; rallyStart = 0; acc = 0; paused = false; mode = 'play'; cutT = 0.5; camInit = false;
   $('#menu').hidden = $('#over').hidden = true; $('#hud').hidden = false; $('#touch').hidden = !touch || !human[0]; score(true); say(`${roster[o.p0].name.split(' ')[1]} v ${roster[o.p1].name.split(' ')[1]}`, `${VENUES[o.venue].title.replace(/\w+/g, (w) => w[0] + w.slice(1).toLowerCase())}`, 2.2);
 }
 const P = (a, i, k) => a[40 + i * 30 + k];
@@ -123,42 +135,47 @@ function onEvent(e, s, re) {
   else if (e.type === EV.Fault) { say('Fault', cur[31] ? 'Second serve' : ''); }
   else if (e.type === EV.Let) say('Let', 'First serve');
   else if (e.type === EV.PointEnd) {
-    points++; const end = cur[3], w = cur[4], r = cur[6]; score(); const big = (end === 1 && r > 5) || end === 5 || r > 12; cheerT = big ? 1 : end === 1 ? 0.7 : 0.45; sfx.roar(cheerT); if (end !== 1) sfx.gasp();
+    points++; const end = cur[3], w = cur[4], r = cur[6]; score(); const big = (end === 1 && r > 5) || end === 5 || r > 12; cheerT = big ? 1 : end === 1 ? 0.7 : 0.45; joy = cheerT; sfx.roar(cheerT); if (end !== 1) sfx.gasp();
     say(['', r > 8 ? 'What a point' : 'Winner', 'Out', 'Net', 'Double fault', 'Ace'][end] || '', ln(w), 1.5); wantReplay = (big && points - lastReplay > 2 && !Q.has('noreplay')) || Q.has('replay');
   } else if (e.type === EV.GameEnd) { score(); say(`Game, ${ln(i)}`, `${cur[26]} – ${cur[27]}`, 2); cheerT = 1; }
   else if (e.type === EV.MatchEnd) { cheerT = 1; sfx.roar(1); setTimeout(() => finish(cur[33]), 3200); }
 }
-let wantReplay = false, shake = 0;
+let wantReplay = false, shake = 0, joy = 0;
 function finish(w) { if (mode !== 'play') return; $('#ot').textContent = `${roster[players[w].id].name} wins`; const g = [cur[34] || cur[26], cur[35] || cur[27]]; $('#os').textContent = `${g[w]} – ${g[1 - w]}`; $('#again').textContent = 'Play again'; $('#over').hidden = false; $('#again').focus(); mode = 'over'; }
 function setPause(p) { if (mode !== 'play') return; paused = p; $('#over').hidden = !p; if (p) { $('#ot').textContent = 'Paused'; $('#os').textContent = ''; $('#again').textContent = 'Resume'; $('#again').focus(); } }
 
 // ---- replay ---------------------------------------------------------------------------------
-function beginReplay() { const hits = recEv.filter((e) => e.type === EV.Hit && e.n >= rallyStart), last = hits.at(-1); if (!last || recN - last.n > REC - 300) return; wantReplay = false; lastReplay = points; const back = hits.at(-3) ?? hits[0]; replay = { t: Math.max(back.n - 50, recN - REC + 5), end: Math.min(recN - 1, last.n + 190), last: last.n, w: last.player, ev: 0, cam: (points % 2) }; replay.ev = recEv.findIndex((e) => e.n > replay.t); cutT = 0.4; camInit = false; $('#replay').style.opacity = 1; $('#call').style.opacity = 0; anims.forEach((a) => a.resetFeet()); }
+function beginReplay() { const hits = recEv.filter((e) => e.type === EV.Hit && e.n >= rallyStart), last = hits.at(-1); if (!last || recN - last.n > REC - 300) return; wantReplay = false; react = null; lastReplay = points; const back = hits.at(-2) ?? hits[0]; replay = { t: Math.max(back.n - 34, recN - REC + 5), end: Math.min(recN - 1, last.n + 190), last: last.n, w: last.player, ev: 0, cam: (points % 2) }; replay.ev = recEv.findIndex((e) => e.n > replay.t); cutT = 0.4; camInit = false; $('#replay').style.opacity = 1; $('#call').style.opacity = 0; anims.forEach((a) => a.resetFeet()); }
 function endReplay() { replay = null; cutT = 0.4; camInit = false; $('#replay').style.opacity = 0; anims.forEach((a) => a.resetFeet()); }
 const A = new Float32Array(NV), B = new Float32Array(NV);
 
 // ---- pose the world from a (interpolated) simulation view --------------------------------------
+const off = V(); let held = false;
 const bp = V(), snap = [{}, {}], stepWas = [[0, 0], [0, 0]];
 function present(dt, a, b, u) {
   const L = (k) => a[k] + (b[k] - a[k]) * u; bp.set(L(8), L(9), L(10)); const live = b[17] || b[18];
   for (const i of [0, 1]) {
     const o = 40 + i * 30, s = snap[i], side = i ? -1 : 1, ph = b[1];
     s.x = L(o); s.z = L(o + 1); s.vx = L(o + 2); s.vz = L(o + 3); s.side = side; s.phase = PHASE[b[o + 4]]; s.phaseT = b[o + 5] - (1 - u) * TICK; s.stroke = STROKE[b[o + 7]]; s.charge = b[o + 8];
-    s.contact = (s.contact ?? V()).set(b[o + 10], b[o + 11], b[o + 12]); s.ttc = b[o + 13] > 0 ? b[o + 13] + (1 - u) * TICK : b[o + 13]; s.button = b[o + 20];
+    s.contact = (s.contact ?? V()).set(b[o + 10], b[o + 11], b[o + 12]); s.ttc = b[o + 13] > 0 ? b[o + 13] + (1 - u) * TICK : b[o + 13]; s.button = b[o + 20]; s.stanceX = b[o + 18]; s.stanceZ = b[o + 19];
+    s.soon = b[o + 21] ? Object.assign(s.soon0 ??= { contact: V() }, { ttc: b[o + 22] + (1 - u) * TICK, stroke: STROKE[b[o + 23]], volley: !!b[o + 27] }) : null; if (s.soon) s.soon.contact.set(b[o + 24], b[o + 25], b[o + 26]);
     s.volley = b[20] === 0 && !b[21] && b[17] && side * s.contact.z < side * b[23] - 0.25 && s.stroke !== 'Overhead';
     if (s.phase === 'Commit' && s.wasPhase === 'Commit') s.volley = s.volley0; s.volley0 = s.volley; s.wasPhase = s.phase;
     s.ballSide = b[17] && b[19] !== i ? clamp((bp.x + b[11] * 0.4 - s.x) * side * 1.5, -1, 1) : 0;
     if (s.phase === 'Toss') { const t = s.ttc; s.serveContact = (s.serveContact ?? V()).set(bp.x + b[11] * t, bp.y + b[12] * t - 4.9 * t * t, bp.z + b[13] * t); }
-    const over = ph === OVER || ph === DONE; s.mood = over && b[2] > 0.45 ? (b[4] === i ? (cheerT > 0.6 || ph === DONE ? 1 : 0) : -1) : 0; s.idle = over && b[2] > 0.45 && !s.mood;
+    const over = (ph === OVER && b[4] >= 0) || ph === DONE; s.mood = over && b[2] > 0.45 ? (b[4] === i ? (joy > 0.5 || ph === DONE ? 1 : 0) : joy > 0.5 ? -1 : 0) : 0; s.big = joy >= 1 || ph === DONE; s.idle = over && b[2] > 0.45 && !s.mood;
     players[i].wind.set(Math.sin(time * 0.31) * 0.5 + (world.v.night ? 0.7 : 1.1), 0, Math.cos(time * 0.23) * 0.5).multiplyScalar(0.7 + 0.5 * Math.sin(time * 1.1) * Math.sin(time * 0.37));
     players[i].U.sweat.value = clamp(0.18 + points * 0.022 + (1 - b[o + 9]) * 0.35, 0, 0.95);
     anims[i].update(dt, s, bp);
-    rackets[i].position.copy(anims[i].racketPos); rackets[i].quaternion.copy(anims[i].racketQ);
+    rackets[i].position.copy(anims[i].racketPos); rackets[i].quaternion.copy(anims[i].racketQ); smear(i, dt);
     world.mark(s.x, s.z, 0.42, 0.34, 0, 0.34 * (1 - clamp(anims[i].root.y, 0, 1)), 2, world.pBlob[i]);
     ['Left', 'Right'].forEach((f, k) => { const F = anims[i].foot[f], down = F.locked || F.t >= 1 ? 1 : 0, sp = Math.hypot(s.vx, s.vz); if (down && !stepWas[i][k] && sp > 1) { sfx.step(s.x, s.z, world.v.night, false); world.puff(F.pos.x, 0.01, F.pos.z, s.vx * 0.12, s.vz * 0.12, sp > 2.5 ? 3 : 1, 0.55); } stepWas[i][k] = down; });
     const ac = anims[i].accel; if (ac && !world.v.night) { const br = -(ac.x * s.vx + ac.z * s.vz) * (1), sp = Math.hypot(s.vx, s.vz); if (br > 22 && sp > 1.4 && time - (s.sl ?? -9) > 0.6) { s.sl = time; const c = side > 0 ? -1 : 1, an = Math.atan2(s.vx, s.vz); if (!replay) world.mark(s.x + s.vx * 0.08, s.z + s.vz * 0.08, 0.075, 0.30 + sp * 0.07, an, 0.9, 1); world.puff(s.x, 0.01, s.z, s.vx * 0.5, s.vz * 0.5, 14, 0.95); sfx.step(s.x, s.z, false, true); void c; } }
   }
-  if (b[18]) { const sv = b[30], an = anims[sv], c = sv ? 1 : -1; if (snap[sv].phase === 'ServeReady' || (snap[sv].phase === 'Toss' && b[17] === 0)) bp.set(snap[sv].x + an.leftHand.x * c, an.leftHand.y + 0.045, snap[sv].z + an.leftHand.z * c); }
+  if (b[18] || off.lengthSq() > 1e-7) { const sv = b[30], an = anims[sv], c = sv ? 1 : -1, ps = snap[sv].phase, mine = b[18] && (ps === 'ServeReady' || (ps === 'Toss' && b[17] === 0));
+    const hx = snap[sv].x + an.leftHand.x * c, hy = an.leftHand.y + 0.045, hz = snap[sv].z + an.leftHand.z * c;
+    if (mine) { const u = an.dribble ?? -1; if (u >= 0) { const h0 = an.leftHand.y - 0.05; if (u < 0.28) bp.set(hx, lerp(h0, 0.035, (u / 0.28) ** 1.5), hz); else if (u < 0.62) { const k = (u - 0.28) / 0.34; bp.set(hx, lerp(0.035, h0, 1 - (1 - k) ** 2), hz); } else bp.set(hx, h0, hz); if (u >= 0.28 && (an.wasU ?? 1) < 0.28) { sfx.bounce(5, hx, hz, world.v.night); world.puff(hx, 0.01, hz, 0, 0, 3, 0.3); } an.wasU = u; } else bp.set(hx, hy, hz); off.set(hx, hy, hz); held = true; }
+    else if (held) { off.sub(bp); if (off.length() > 0.7) off.set(0, 0, 0); held = false; bp.add(off); } else { off.multiplyScalar(Math.exp(-16 * dt)); bp.add(off); } }
   ball.scale.setScalar(replay ? 0.8 : 1);
   ball.visible = !!live || b[1] === OVER; ball.position.copy(bp); ball.rotation.x += b[14] * dt * 0.25; ball.rotation.y += b[15] * dt * 0.25;
   world.mark(bp.x, bp.z, 0.05 + bp.y * 0.03, 0.05 + bp.y * 0.03, 0, ball.visible ? 0.75 / (1 + bp.y * 0.9) : 0, 2, world.ballBlob);
@@ -173,15 +190,23 @@ function drawTrail(fast) {
 let camInit = false; const cp = V(), ct = V(), want = V(), wt = V(); let cf = 38;
 function cameraPlay(dt) {
   const p = snap[0], wide = clamp(1.5 / camera.aspect, 1, 2.3), near = clamp(p.z - 12, -9, 2.5);
-  want.set(p.x * 0.38 + bp.x * 0.05, 6.5 + near * 0.12, 22.8 + near * 0.6); wt.set(p.x * 0.26 + bp.x * 0.09, 0.6, 4.4 + near * 0.35); const f = 36 * (wide > 1 ? Math.min(1.75, wide) : 1);
+  want.set(p.x * 0.38 + bp.x * 0.05, 6.0 + near * 0.12 + (wide > 1 ? 0.9 : 0), 22.8 + near * 0.6); wt.set(p.x * 0.26 + bp.x * 0.09, 0.6, 4.4 + near * 0.35); const f = 34 * (wide > 1 ? Math.min(1.75, wide) : 1);
   follow(dt, 3.6, f);
 }
 function follow(dt, k, f) { const e = camInit ? 1 - Math.exp(-k * dt) : 1; cp.lerp(want, e); ct.lerp(wt, e); cf = lerp(cf, f, e); camInit = true; camera.position.copy(cp); if (shake > 0.002) { camera.position.x += Math.sin(time * 71) * shake * 0.035; camera.position.y += Math.sin(time * 93) * shake * 0.03; shake *= Math.exp(-9 * dt); } camera.lookAt(ct); if (Math.abs(camera.fov - cf) > 0.01) { camera.fov = cf; camera.updateProjectionMatrix(); } }
 function cameraReplay(dt) {
-  const w = snap[replay.w], s = w.side, sx = w.x > 0 ? -1 : 1;
-  if (replay.cam === 0) { want.set(w.x + sx * 3.1, 1.15, w.z - s * 3.6); wt.set(w.x * 0.85 + bp.x * 0.15, 1.05, w.z * 0.9 + bp.z * 0.1); follow(dt, 5, 38); }
-  else { want.set(w.x - sx * 1.5, 1.7, w.z + s * 4.4); wt.set(lerp(w.x, bp.x, 0.35), 1.0, lerp(w.z, bp.z, 0.35)); follow(dt, 5, 42); }
+  const w = snap[replay.w], s = w.side, sx = replay.sx ??= P(rec.subarray((replay.last % REC) * NV, (replay.last % REC) * NV + NV), replay.w, 0) > 0 ? -1 : 1; // the whole replay from one side
+  const bx = bp.x - w.x, bz = bp.z - w.z, l = Math.hypot(bx, bz) || 1, lead = Math.min(0.55, l * 0.1); // keep the player in the picture, leave room toward the ball
+  if (replay.cam === 0) { want.set(w.x + sx * 2.7, 1.05, w.z - s * 3.3); wt.set(w.x + bx / l * lead, 1.02, w.z + bz / l * lead); follow(dt, 11, 36); }
+  else { want.set(w.x - sx * 2.9, 1.25, w.z + s * 2.5); wt.set(w.x + bx / l * lead, 1.06, w.z + bz / l * lead); follow(dt, 11, 37); }
   post.focus(Math.hypot(camera.position.x - w.x, camera.position.z - w.z), 0.9);
+}
+
+// After the point: a long lens on the player who won it, or the one who did not.
+let react = null;
+function cameraReact(dt) {
+  const s = snap[react.w], d = s.side, z = react.t += dt; want.set(s.x + react.x * (1.15 - z * 0.10), 1.46, s.z - d * (3.5 - z * 0.22)); wt.set(s.x - react.x * 0.18, 1.28, s.z); follow(dt, 7, 27);
+  camera.position.x += Math.sin(time * 1.3) * 0.02; camera.position.y += Math.sin(time * 1.7) * 0.014; post.focus(Math.hypot(camera.position.x - s.x, camera.position.z - s.z), 1.2);
 }
 
 // ---- menu -----------------------------------------------------------------------------------
@@ -194,7 +219,7 @@ $('#play').onclick = () => { startAudio(); const o = { mode: $('#mode').value, p
 $('#again').onclick = () => { if (mode === 'over') startMatch({ ...cfg, seed: undefined }); else setPause(false); $('#again').blur(); }; $('#quit').onclick = () => { paused = false; menu(); }; $('#pause').onclick = () => setPause(true);
 $('#mode').onchange = keysHelp; function keysHelp() { $('#keys').innerHTML = touch ? 'Left stick moves and aims. Hold a shot button early to charge; let the stick choose the corner. Tap to toss, tap again to serve.' : $('#mode').value === 'two' ? 'Near player: <b>WASD</b>, <b>F</b> topspin, <b>G</b> slice, <b>H</b> lob. Far player: <b>arrows</b>, <b>,</b> <b>.</b> <b>/</b>. Two gamepads also work.' : '<b>WASD</b> or arrows move and aim. <b>J</b> topspin, <b>K</b> slice, <b>L</b> lob. Hold early to charge. Press once to toss, again to serve. Gamepads work too.'; }
 
-if (Q.has('t')) window.dbg = { advance: (d) => advance(d), get replay() { return replay; }, get mode() { return mode; }, get players() { return players; }, get anims() { return anims; }, get cur() { return cur; }, get world() { return world; }, scene, camera, renderer, post, get snap() { return snap; } };
+if (Q.has('t')) window.dbg = { aim: () => aimCam(), advance: (d) => advance(d), get replay() { return replay; }, get mode() { return mode; }, get players() { return players; }, get anims() { return anims; }, get cur() { return cur; }, get world() { return world; }, scene, camera, renderer, post, get snap() { return snap; } };
 function aimCam() { if (!Q.has('cam')) return; const [i, ...c] = Q.get('cam').split(',').map(Number), s = i < 0 ? V() : V(snap[i].x, 0, snap[i].z); camera.position.set(s.x + c[0], c[1], s.z + c[2]); camera.lookAt(s.x + (c[5] ?? 0), c[3], s.z + (c[6] ?? 0)); camera.fov = c[4]; camera.updateProjectionMatrix(); }
 
 // ---- frame ----------------------------------------------------------------------------------
@@ -206,8 +231,10 @@ function advance(dt) {
     const near = Math.abs(replay.t - replay.last) < 45, sp = near ? 0.22 : 0.55, n0 = replay.t; replay.t += dt * 120 * sp; const k = Math.floor(replay.t), g = (n, o) => o.set(rec.subarray((n % REC) * NV, (n % REC) * NV + NV));
     if (k + 1 >= replay.end) endReplay(); else { g(k, A); g(k + 1, B); for (; replay.ev >= 0 && recEv[replay.ev] && recEv[replay.ev].n <= replay.t; replay.ev++) if (recEv[replay.ev].n > n0 - 1) onEvent(recEv[replay.ev], B, true); present(dt * sp, A, B, replay.t - k); drawTrail(!!B[17]); cameraReplay(dt * 0.6); }
   } else if (mode === 'play' || mode === 'over') {
-    if (!paused) { acc = Math.min(acc + dt, 0.1); while (acc >= TICK) { step(); acc -= TICK; } if (wantReplay && cur[1] === OVER && cur[2] > 1.25) beginReplay(); }
-    if (!paused && !replay) { present(dt, prev, cur, acc / TICK); drawTrail(!!cur[17] && Math.hypot(cur[11], cur[13]) > 6); cameraPlay(dt); post.focus(0, 0); hudFrame(dt); }
+    if (!paused) { acc = Math.min(acc + dt, 0.1); while (acc >= TICK) { step(); acc -= TICK; } if (wantReplay && cur[1] === OVER && cur[2] > 2.3) beginReplay(); }
+    if (!paused && !replay) { present(dt, prev, cur, acc / TICK); drawTrail(!!cur[17] && Math.hypot(cur[11], cur[13]) > 6);
+      const on = cur[1] === OVER && cur[4] >= 0 && cur[2] > 0.95 && cur[2] < 2.45 && !Q.has('noreplay'); if (on !== !!react) { react = on ? { w: points % 3 === 2 && joy < 1 ? 1 - cur[4] : cur[4], x: points % 2 ? 1 : -1, t: 0 } : null; cutT = 0.26; camInit = false; }
+      if (react) cameraReact(dt); else { cameraPlay(dt); post.focus(0, 0); } hudFrame(dt); }
   }
   cheerT = Math.max(replay ? 0.5 : cur[1] === 2 ? 0 : 0.10, cheerT - dt * 0.16); cheer += (cheerT - cheer) * Math.min(1, dt * 5); world.U.uCheer.value = cheer; world.update(paused ? 0 : dt, time); crowdAudio(dt, mode === 'play' && (cur[1] === 1 || cur[1] === 2) ? 1 : 0.2);
   cutT = Math.max(0, cutT - dt); $('#cut').style.opacity = cutT > 0 ? Math.min(1, cutT * 3.2) : 0;
@@ -228,7 +255,7 @@ function frame(ms) {
 
 (async () => {
   starting(!hi); progress(0.05, 'Rolling the court'); const wasm = await WebAssembly.instantiate(await (await fetch('assets/tennis.wasm')).arrayBuffer(), { wasi_snapshot_preview1: new Proxy({}, { get: () => () => 0 }) }); sim = wasm.instance.exports; sim._initialize?.(); view = new Float32Array(sim.memory.buffer, sim.tn_view(), 160);
-  [roster, motion] = await Promise.all(['roster', 'motion'].map(async (n) => (await fetch(`assets/${n}.json`)).json())); progress(0.2, 'Players are warming up');
+  [roster, motion, strokes] = await Promise.all(['roster', 'motion', 'strokes'].map(async (n) => (await fetch(`assets/${n}.json`)).json())); strokes = loadStrokes(strokes); progress(0.2, 'Players are warming up');
   keysHelp(); if (Q.has('venue')) $('#venue').value = Q.get('venue');
   const first = Q.has('t') ? (Q.get('p') ?? 'velasco,arato').split(',') : [ORDER[0]]; let n = 0; const up = (p) => p.then(() => progress(0.2 + ++n * 0.65 / (first.length + 2)));
   await Promise.all([up(loadArena().then((a) => { arena = a; })).then(() => up(getVenue($('#venue').value))), ...first.map((id) => up(getChar(id)))]);

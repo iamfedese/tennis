@@ -31,7 +31,8 @@ class Bvh:
             elif t == 'CHANNELS':
                 n = int(tok[i + 1]); self.chan[stack[-1]] = tok[i + 2:i + 2 + n]; i += 2 + n
         n = int(tok[i + 2]); self.dt = float(tok[i + 5])
-        d = np.array(tok[i + 6:], float).reshape(n, -1)[1:]  # frame 0 is the T-pose
+        w = sum(len(c) for c in self.chan)
+        d = np.array(tok[i + 6:], float); d = d[:len(d) // w * w].reshape(-1, w)[1:]  # frame 0 is the T-pose; some files stop early
         self.n = len(d)
         J = len(self.names)
         self.R = np.zeros((self.n, J, 3, 3)); self.P = np.zeros((self.n, J, 3))

@@ -16,12 +16,12 @@ The owner chose to start from these defaults. Any of them can still change; the 
 | Online | Designed in from day one, launched later |
 | Players | Eight original characters and invented tournaments. No real names or licences |
 | Look | A TV broadcast, heightened: golden-hour clay, hard court at night, sweat and dust |
-| Animation | Library and hand-keyed motion for the prototype, then a capture session with a strong player |
+| Animation | Free recordings of real tennis players for the prototype, then our own capture session with a strong player |
 | Business | Pay once. No microtransactions. Career works offline forever |
 
 ## Why it is built this way
 
-**The simulation decides, the animation follows.** The core knows where and when the racket meets the ball before the swing starts. Animation is timed backwards from that moment, and arm IK puts the strings on the ball. Controls stay instant and the contact still looks right.
+**The simulation decides, the animation follows.** The core knows where and when the racket meets the ball before the swing starts. Recorded strokes are timed backwards from that moment. A small step, a bend of the knees and a higher or lower arm, solved ahead of time, put the strings on the ball. Controls stay instant and the contact still looks right.
 
 **Deterministic from the first day.** Same inputs give the same match, bit for bit, in the native and browser builds. That is what rollback online play, replays and automated balance testing need, and it is very hard to add later.
 
@@ -32,7 +32,7 @@ The owner chose to start from these defaults. Any of them can still change; the 
 | | Prototype now | Shipped game |
 |---|---|---|
 | Bodies | Skin with light scattering, strand hair, a few face shapes | MetaHuman-class heads scanned or sculpted per athlete, full facial animation |
-| Strokes | Hand-keyed, about nine motions | About 400 captured clips with motion matching |
+| Strokes | 16 recordings of real players, fitted to each ball and each athlete | About 400 captured clips with motion matching |
 | Light | Bounced light baked in Cycles, live sun or four floodlights with shadows, AO, lens blur | Lumen, ray-traced shadows, volumetric dust |
 | Crowd | About 8,000 cards rendered from 32 people, 5 poses each, lit per seat | Near rows in 3D, cards far away |
 | Commentary, voices | None | Umpire and crowd recordings |

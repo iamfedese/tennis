@@ -31,6 +31,8 @@ static void writeView() {
         *v++ = p.charge; *v++ = p.stamina; *v++ = p.contact.x; *v++ = p.contact.y; *v++ = p.contact.z; // 8-12
         *v++ = p.timeToContact; *v++ = p.aimX; *v++ = p.aimZ; *v++ = p.quality; *v++ = p.lastSpeed;    // 13-17
         *v++ = p.stanceX; *v++ = p.stanceZ; *v++ = p.button;                                     // 18-20
+        const Expected e = expectHit(S, i);
+        *v++ = e.ok; *v++ = e.time; *v++ = float(e.stroke); *v++ = e.contact.x; *v++ = e.contact.y; *v++ = e.contact.z; *v++ = e.volley; // 21-27
     }
 }
 

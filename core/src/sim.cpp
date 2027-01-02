@@ -10,7 +10,7 @@ constexpr float kGravity = 9.81f;
 constexpr float kDragK = 0.0190f;    // 0.5 rho Cd A / m
 constexpr float kLiftK = 0.0362f;    // 0.5 rho A / m
 constexpr float kAssist = 1.75f;     // auto-step radius once a shot is committed
-constexpr float kReach = 0.38f;      // how far off the ideal stance a normal stroke still connects
+constexpr float kReach = 0.50f;      // how far off the ideal stance a normal stroke still connects
 constexpr float kDiveReach = 1.15f;
 constexpr float kFullCharge = 0.55f; // seconds planted for a full-power shot
 constexpr float kFollow = 0.30f;
@@ -21,9 +21,9 @@ constexpr float kServeEarly = 0.26f, kServeLate = 0.13f;
 constexpr float kServeHigh = 2.78f, kServeLow = 2.45f; // a player can only meet the ball in this band
 constexpr float kServeMinLag = 0.17f;
 constexpr float kServeLag = 0.22f;   // trigger to contact
-constexpr float kRunBase = 3.95f, kRunStat = 1.1f;  // m/s
-constexpr float kHeat = 0.020f;      // pace gained per shot as a rally builds...
-constexpr float kHeatMax = 0.36f;    // ...so that long rallies tighten and then break
+constexpr float kRunBase = 4.35f, kRunStat = 1.2f;  // m/s
+constexpr float kHeat = 0.038f;      // pace gained per shot as a rally builds...
+constexpr float kHeatMax = 0.44f;    // ...so that long rallies tighten and then break
 constexpr int kPathTicks = 330;
 
 inline float side(int i) { return i == 0 ? 1.f : -1.f; }
@@ -132,8 +132,8 @@ Intercept findIntercept(const MatchState& s, int i, float assist, float slack, f
             const float sz = maxf(b.p.z * sd + oz, 0.75f) * sd;
             const float d = hypot2(sx - p.p.x, sz - p.p.z);
             if (d > assist + slack || d > vmax * t + slack) continue;
-            const float ideal = st == 2 ? 2.45f : volley ? 1.35f : 1.0f;
-            float score = absf(y - ideal) * (st == 2 ? 0.8f : 1.1f) + d * 0.55f + t * 0.22f;
+            const float ideal = st == 2 ? 2.45f : volley ? 1.35f : 1.05f;
+            float score = absf(y - ideal) * (st == 2 ? 0.8f : 2.4f) + d * 0.55f + t * 0.22f;
             if (y < 0.4f) score += (0.4f - y) * 2.5f;
             score += maxf(0.f, 0.40f - (t - d / vmax)) * 0.9f;
             if (st == 1) score += 0.12f;
@@ -209,7 +209,7 @@ void strike(MatchState& s, int i, bool dive) {
     q -= 0.35f * maxf(0.f, 0.5f - b.p.y);
     q -= 0.16f * clampf((length(b.v) - 20.f) / 14.f, 0.f, 1.f) * (1.f - p.charge);
     q -= 0.26f * (1.f - p.stamina);
-    q -= 0.30f * minf(kHeatMax, kHeat * s.rally);
+    q -= 0.42f * minf(kHeatMax, kHeat * s.rally);
     if (kind == ShotKind::Slice || kind == ShotKind::Lob) q += 0.12f;  // the defensive tools are forgiving
     if (kind == ShotKind::Smash || kind == ShotKind::Volley) q += 0.12f;
     q = clampf(q, 0.04f, 1.f);
@@ -220,9 +220,9 @@ void strike(MatchState& s, int i, bool dive) {
     float speed = 20, spin = 0, clear = 0.3f, depth = 8.8f, deep = 10.7f, shallow = 6.0f, err = 1.f;
     switch (kind) {
         case ShotKind::Topspin:
-            speed = lerpf(19.f, 39.f, q * q) * pw * heat;
-            spin = lerpf(170.f, 270.f, q);
-            clear = lerpf(0.75f, 0.22f, q);
+            speed = lerpf(18.f, 41.f, q * q) * pw * heat;
+            spin = lerpf(250.f, 370.f, q);
+            clear = lerpf(1.25f, 0.58f, q);   // over the net with margin, dipping, and kicking up to hip height
             depth = 8.9f;
             break;
         case ShotKind::Slice:
@@ -497,8 +497,9 @@ void updatePlayer(MatchState& s, int i, const PlayerInput& in) {
             const float d = hypot2(dx, dz);
             const float vmax = topSpeed(s, i);
             if (dive) {
-                const float want = clampf(d / maxf(p.timeToContact, 0.08f), 0.f, vmax * 1.05f);
-                if (d > 1e-3f) movePlayer(s, i, dx / d * want / vmax, dz / d * want / vmax, 1.f);
+                // The last push off the outside leg is quicker than any running step.
+                const float burst = vmax * 1.3f, want = clampf(d / maxf(p.timeToContact, 0.08f), 0.f, burst);
+                if (d > 1e-3f) movePlayer(s, i, dx / d * want / burst, dz / d * want / burst, 1.3f);
             } else {
                 // Arrive early and settle: that settling time is the charge.
                 const float want = clampf(d / maxf(minf(p.timeToContact - 0.05f, 0.16f), kDt), 0.f, vmax);
@@ -530,6 +531,11 @@ void updatePlayer(MatchState& s, int i, const PlayerInput& in) {
     if (p.phase == PlayerPhase::Armed) {
         const Intercept ic = findIntercept(s, i, kAssist, kReach, 3.f);
         if (ic.ok) {
+            // A ball within arm's length now may sit up nicely a step later: while there is time, hold out for that one.
+            if (ic.ticks * kDt > 0.30f && absf(ic.c.y - 1.05f) > 0.15f) {
+                const Intercept better = findIntercept(s, i, 40.f, kReach, 3.f);
+                if (better.ok && better.ticks != ic.ticks && better.ticks > ic.ticks) return;
+            }
             beginCommit(p, ic, false);
         } else {
             const Intercept save = findIntercept(s, i, kDiveReach + 1.0f, kDiveReach, 0.36f);
@@ -676,9 +682,9 @@ float netHeight(float x) { return lerpf(0.914f, 1.07f, minf(1.f, absf(x) / kNetP
 
 SurfaceParams surfaceParams(Surface s) {
     switch (s) {
-        case Surface::Clay: return {0.80f, 0.78f, 27.f, 17.f};
-        case Surface::Grass: return {0.68f, 0.42f, 28.f, 24.f};
-        default: return {0.75f, 0.62f, 32.f, 36.f};
+        case Surface::Clay: return {0.88f, 0.78f, 17.f, 12.f};
+        case Surface::Grass: return {0.76f, 0.42f, 17.f, 15.f};
+        default: return {0.83f, 0.62f, 20.f, 20.f};
     }
 }
 
@@ -793,7 +799,7 @@ PlayerInput aiInput(MatchState& s, int i) {
     }
 
     if (p.phase == PlayerPhase::ServeReady) {
-        if (p.phaseT > 0.7f) {
+        if (p.phaseT > 1.45f) {  // two bounces of the ball, a look up
             const bool second = s.score.faults > 0;
             const float u = s.rng.unit();
             p.aiButton = second ? kBtnLob : (u < 0.62f ? kBtnTopspin : u < 0.85f ? kBtnSlice : kBtnLob);
@@ -867,13 +873,25 @@ PlayerInput aiInput(MatchState& s, int i) {
     if (b.isServe && !b.live) return out;
     if (b.live && b.hitter == i) {
         if (p.aiApproach) goTo(s.landing.x * 0.35f, sd * 3.3f);
-        else goTo(-s.landing.x * 0.10f + s.landing.x * 0.25f, sd * lerpf(12.9f, 12.2f, ai.aggression));
+        else goTo(-s.landing.x * 0.10f + s.landing.x * 0.25f, sd * lerpf(13.6f, 12.9f, ai.aggression));
     } else if (s.phase == PointPhase::Serve) {
         // Ready to return: cover the box the serve has to land in.
         const float right = deuceCourt(s.score) ? 1.f : -1.f;
         if (i != s.score.server) goTo(sd * right * 3.0f, sd * (kHalfLength + 1.15f));
     }
     return out;
+}
+
+Expected expectHit(const MatchState& s, int who) {
+    Expected e;
+    const Intercept ic = findIntercept(s, who, 40.f, 1.2f, 3.f);
+    if (!ic.ok) return e;
+    e.ok = true;
+    e.volley = ic.volley;
+    e.stroke = ic.stroke;
+    e.time = ic.ticks * kDt;
+    e.contact = ic.c;
+    return e;
 }
 
 void feedBall(MatchState& s, int who, Vec3 from, float tx, float tz, float speed, float topspin) {

@@ -37,7 +37,7 @@ Hold a shot button before the ball arrives to charge. The stick picks the corner
 | `tools/phone.py` | Makes the smaller pictures phones load (`web/assets/m`); run it after changing any picture |
 | `tools/squeeze.py` | Packs the binary files small enough for the web |
 | `core/cloth/` | The live cloth solver. Purely visual, it never touches the match |
-| `tools/motion/` | Cuts seamless movement loops from motion capture |
+| `tools/motion/` | Turns motion capture into running loops (`build_motion.py`) and tennis strokes (`build_strokes.py`) |
 | `docs/DESIGN.md` | Decisions, targets and roadmap |
 
 ## Build and test
@@ -49,6 +49,8 @@ cmake -B build && cmake --build build && ./build/test_sim && ./build/test_presen
 ```bash
 ./web/build.sh && node web/test/parity.mjs
 ```
+
+`node web/test/motion.mjs 60` plays a match and measures the players' movement: joint speeds, sliding feet, distance from strings to ball. `web/dev-anim.html?kind=serve&v=side` shows any stroke of it frame by frame.
 
 `./build/balance 24 1 0.7 0.7` plays 24 AI matches on clay and prints rally lengths and how points end. The browser build needs Emscripten. Rebuilding athletes or stadiums needs Python with `bpy`, `numpy`, `scipy` and `pillow`, and the CC0 body data described in `THIRD_PARTY.md`; the built files are already in `web/assets`.
 
