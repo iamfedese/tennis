@@ -18,6 +18,7 @@ namespace {
 constexpr double kGripToSweet = 0.48;
 constexpr double kHeel = 0.027;      // the end of the handle sits in the heel of the hand
 constexpr double kBounce = 0.66;     // seconds from one bounce of the ball before serving to the next
+constexpr double kStroll = -1.25;    // which way a server faces while walking along the baseline
 constexpr double kSideOn = -0.95;    // a server stands side-on, belly toward the net post
 constexpr int L = 0, R = 1, kSides[2] = {L, R};
 const V3 kUp{0, 1, 0}, kX{1, 0, 0}, kZ{0, 0, 1};
@@ -123,10 +124,10 @@ struct Mover::Impl {
     V3 lastV, accel, look{0, 1.2, 8}, fix, leftOff, racketPos, wristL, leftHand, root;
     Quat racketQ, carried[2], headQ;
     double phase, time, turn = 0, loco = 0, oldW = 0, lunge = 0, lungeX = 1, dt = 0, split = 9, moodW = 0, sink = 0, plant = 1, wound = 0;
-    double ready = 0, dribble = -1, dw = 0, wasU = 1, onRacket = 0, holding = 0, curl = 0, spd = 0, c = 1;
+    double ready = 0, dribble = -1, dw = 0, wasU = 1, onRacket = 0, holding = 0, curl = 0, spd = 0, c = 1, ahead = -1;
     double faceNext, faceT = 9;
     Rng rng;
-    bool diving = false, wasServe = false, hasCarried = false, hasHead = false, hasCurl = false;
+    bool stroll = false, diving = false, wasServe = false, hasCarried = false, hasHead = false, hasCurl = false;
     Pose pose;
 
     Impl(const Skeleton& sk, const Recordings& r, Style style, double start, double breath)
@@ -503,6 +504,9 @@ struct Mover::Impl {
         elbow(R), elbow(L);
         const double free = 1 - smooth(0.05, 0.6, onRacket);
         if (free > 0) armIk(L, wristL + leftOff), fk(L, Hand);
+        // the head as it is drawn, not as the last step of some other pose left it
+        if (hasHead) P[Head] = slerp(W[Spine2], headQ, 0.45) * off[Head] + P[Neck], W[Head] = headQ;
+        else fk(Head);
         const V3 at = racketPos;
         const Quat want = racketQ;
         solid.secondHand = onRacket > 0.5 ? clamp(p[kGrip], 0.10, 0.30) : 0;
@@ -668,7 +672,9 @@ struct Mover::Impl {
     bool run(double vx, double vz, Moment& m) {
         const double a = std::atan2(vx, vz) - turn;
         const auto share = [](double v) { return v > 0 ? v * v : 0; };
-        const double fw = share(std::cos(a)), bk = share(-std::cos(a)), lt = share(std::sin(a)), rt = share(-std::sin(a)), r1 = smooth(1.3, 2.5, spd), r2 = smooth(2.7, 3.7, spd);
+        double fw = share(std::cos(a)), bk = share(-std::cos(a)), lt = share(std::sin(a)), rt = share(-std::sin(a));
+        const double r1 = smooth(1.3, 2.5, spd), r2 = smooth(2.7, 3.7, spd);
+        if (stroll) lt = rt = 0, fw = ahead, bk = 1 - fw;
         double w[kGaits] = {fw * (1 - r1), fw * r1 * (1 - r2), fw * r1 * r2, bk, lt, rt}, tot = 0;
         for (double& v : w) v = v > 0.02 ? v : 0, tot += v;
         if (tot == 0) return false;
@@ -705,6 +711,10 @@ struct Mover::Impl {
             m[kDown[s]] = down[s];
         }
         m[kTwo] = 0, m[kGrip] = 0.29;
+        if (stroll) {
+            standing(m, 0);
+            return true;
+        }
         // the racket rides in the hand, head up, and swings with the forearm
         m.set(kRacket, basis(V3{0, 0.55, 0} + fd * 0.60 + ld * 0.25 + m.v(kArm[R] + 3) * 0.55, V3{0, 0.05, 0} + ld * 0.88 + fd * -0.45));
         return true;
@@ -803,12 +813,19 @@ struct Mover::Impl {
             B[2] += h - land;
             for (int f : kSides) B[kFoot[f] + 1] += h, B[kFoot[f]] *= 1 + 0.25 * smooth(0.1, 0.33, split) * (1 - smooth(0.4, 0.55, split));
         }
+        // A server who picks another spot walks there along the line, sideways on, racket down; the ball waits in the hand.
+        stroll = servePhase && spd > 0.25;
+        if (stroll) {
+            const double to = std::cos(std::atan2(vx, vz) - kStroll) > 0 ? 1 : 0;
+            if (loco < 0.1 || ahead < 0) ahead = to;
+            else ahead = damp(ahead, to, 12, dt);
+        }
         {  // two bounces, a look up; anyone who waits longer bounces it again. Never in the way of an early toss
-            double t = ready = servePhase ? ready + dt : 0;
+            double t = ready = servePhase && !stroll ? ready + dt : 0;
             if (t > 3.4) t = std::fmod(t - 3.4, 3.85) - 0.45;
             const double n = std::floor((t - 0.05) / kBounce);
             dribble = servePhase && t > 0.05 && n < 2 ? std::fmod(t - 0.05, kBounce) : -1;
-            dw = damp(dw, s.toServe || (servePhase && t < 0.02 + 2 * kBounce) ? 1 : 0, s.toServe ? 9 : 11, dt);
+            dw = damp(dw, s.toServe || (servePhase && !stroll && t < 0.02 + 2 * kBounce) ? 1 : 0, s.toServe ? 9 : 11, dt);
         }
         if (moodW > 0.01) {
             Moment& I = T0;
@@ -831,12 +848,13 @@ struct Mover::Impl {
             want = moveA * chase * (0.18 + 0.72 * smooth(2.5, 3.6, spd));
             if (swingNow) want *= 0.35 + 0.65 * smooth(0.1, 0.5, s.ttc);
         }
+        if (stroll) want = kStroll;
         turn = wrap(turn + clamp(wrap(want - turn) * (1 - std::exp(-(swingNow ? 7 : 10) * dt)), -9 * dt, 9 * dt));
         loco = damp(loco, smooth(0.45, 1.5, spd) * (1 - lunge), 11, dt);
         const V3 v{vx, 0, vz};
         accel = mix(accel, clampLength((v - lastV) * (1 / std::max(dt, 1e-3)), 22), 1 - std::exp(-8 * dt));
         lastV = v;
-        if (run(vx, vz, L0)) blend(B, L0, loco * 0.85, loco);
+        if (run(vx, vz, L0)) blend(B, L0, loco * (stroll ? 1 : 0.85), loco);
 
         // the stroke
         const Plan pl = plan(s);

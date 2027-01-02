@@ -14,7 +14,7 @@ go(+secs, +seed, +surface, ({ an, f }) => { for (const i of [0, 1]) {
   const a = an[i]; if (!f) for (const n of names) rest[i].push(a.rest[n].toArray().join(' '));
   const r = { pos: names.map((n) => a.B[n].getWorldPosition(V(0, 0, 0)).applyMatrix4(a.char.root.matrixWorld.clone().invert())), rp: a.racketPos.clone(), rq: a.racketQ.clone(), t: f / 60, i, what: a.act ? a.act.kind + ' ' + a.act.tau.toFixed(2) : 'no stroke' }; mine.push(r); } });
 const dir = mkdtempSync(join(tmpdir(), 'body-')), at = (p) => new URL(p, import.meta.url).pathname; writeFileSync(join(dir, 'bones.txt'), rest.flat().join('\n'));
-const run = spawnSync(at('../../build/bodyrun'), [at('../../unreal/Content/GoldenSet/Motion/motion.bin'), join(dir, 'bones.txt'), seed, surface, secs, ...who.split(',')], { maxBuffer: 2 ** 31 }); if (run.status) throw new Error(`bodyrun failed: ${run.status} ${run.stderr}`);
+const run = spawnSync(at('../../build/bodyrun'), [at('../../unreal/Content/GoldenSet/Motion/motion.bin'), join(dir, 'bones.txt'), seed, surface, secs, ...who.split(','), process.env.STEER ? '1' : '0'], { maxBuffer: 2 ** 31 }); if (run.status) throw new Error(`bodyrun failed: ${run.status} ${run.stderr}`);
 const d = new Float64Array(run.stdout.buffer.slice(run.stdout.byteOffset, run.stdout.byteOffset + run.stdout.byteLength)), N = names.length * 7 + 7;
 if (d.length !== mine.length * N) throw new Error(`${d.length / N} poses against ${mine.length}`);
 let worst = 0, sum = 0, off = 0, first = null; mine.forEach((m, k) => { const o = k * N, r = o + names.length * 7; let e = m.rp.distanceTo(q.fromArray(d, r)), part = 'racket';

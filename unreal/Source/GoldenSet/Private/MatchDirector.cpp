@@ -181,8 +181,7 @@ void AMatchDirector::PlaceBall(const tennis::View& Now, float DeltaSeconds)
 {
 	const tennis::MatchState& S = Session.state();
 	FVector At = ToUnreal(tennis::toUnrealPos(Now.ball));
-	const tennis::PlayerPhase Serving = S.pl[S.score.server].phase;
-	if (S.ball.held && (Serving == tennis::PlayerPhase::ServeReady || (Serving == tennis::PlayerPhase::Toss && !S.ball.live)))
+	if (S.ball.held && !(S.pl[S.score.server].phase == tennis::PlayerPhase::Toss && S.ball.live))
 	{
 		At = HeldOffset = Athletes[S.score.server]->HeldBall();
 		bWasHeld = true;

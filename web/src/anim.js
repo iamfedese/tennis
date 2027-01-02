@@ -38,7 +38,7 @@ const STYLE = { velasco: [0, 0, 0, 0], osei: [2, 1, 1, 1], arato: [1, 1, 2, 2], 
 // Where the strings usually are when the ball is struck [left, up, front]; how far the feet may go to get there.
 const BOUNCE = 0.66;
 const SERVE_AT = V(-0.14, 2.62, 0.55);
-const SIDE_ON = -0.95; // a server stands side-on, belly toward the net post
+const SIDE_ON = -0.95, STROLL = -1.25; // a server stands side-on, belly toward the net post
 
 // ---- Skeleton helper ----------------------------------------------------------------------
 const SPINE = ['Spine', 'Spine1', 'Spine2'];
@@ -52,6 +52,9 @@ export class Animator {
     const B = this.B = char.bones;
     this.names = motion.bones;
     this.rest = {}; this.off = {}; this.W = {}; this.P = {}; this.parent = {};
+    // Measure the body at rest. It may have played before and still hold its last pose.
+    char.bind ??= Object.values(B).map((b) => [b, b.position.clone(), b.quaternion.clone()]);
+    for (const [b, p, q] of char.bind) { b.position.copy(p); b.quaternion.copy(q); }
     const root = B.Hips.parent; root.updateMatrixWorld(true);
     const inv = root.matrixWorld.clone().invert();
     for (const [n, b] of Object.entries(B)) {
@@ -362,6 +365,7 @@ export class Animator {
     this.elbow('Right'); this.elbow('Left');
     const { W, P } = this, C = this.racket, free = 1 - smooth(0.05, 0.6, this.onRacket ?? 0);
     if (free > 0) { this.ik('LeftArm', P.LeftArm, v1.copy(this.wristL).add(this.leftOff), this.pole.Left); this.fk('LeftForeArm'); this.fk('LeftHand'); }
+    if (this.headQ) { P.Head.copy(this.off.Head).applyQuaternion(q1.copy(W.Spine2).slerp(this.headQ, 0.45)).add(P.Neck); W.Head.copy(this.headQ); } else this.fk('Head'); // the head as it is drawn, not as the last step of some other pose left it
     const hand = this.racketPos.clone(), want = this.racketQ.clone(); this.solid.two = (this.onRacket ?? 0) > 0.5 ? clamp(p[GRIP], 0.10, 0.30) : 0;
     if (this.onRacket > 0.3) C.h.addScaledVector(this.leftOff, 8 * dt * this.onRacket); C.step(this.solid.build(P, W, free), hand, want, W.Hips, most, dt); this.holdRacket(hand, C);
     for (let i = 0; i < 6; i++) { // the arm itself moves when the hand does, so look again
@@ -413,6 +417,7 @@ export class Animator {
     let fw = Math.max(0, Math.cos(a)), bk = Math.max(0, -Math.cos(a)), lt = Math.max(0, Math.sin(a)), rt = Math.max(0, -Math.sin(a));
     fw *= fw; bk *= bk; lt *= lt; rt *= rt;
     const r1 = smooth(1.3, 2.5, spd), r2 = smooth(2.7, 3.7, spd);
+    if (this.stroll) { lt = rt = 0; fw = this.ahead; bk = 1 - fw; }
     const set = [[M.walk, fw * (1 - r1)], [M.jog, fw * r1 * (1 - r2)], [M.run, fw * r1 * r2], [M.back, bk], [M.shuffleL, lt], [M.shuffleR, rt]].filter((m) => m[1] > 0.02);
     const tot = set.reduce((t, m) => t + m[1], 0);
     if (!set.length || !tot) return false;
@@ -440,6 +445,7 @@ export class Animator {
       out[f + 3] = this.turn + clamp(wrap(Math.atan2(toe.x, toe.z) - this.turn), -0.5, 0.5) * 0.5; out[f + 4] = Math.atan2(-toe.y, Math.max(0.1, toe.x * Math.sin(out[f + 3]) + toe.z * Math.cos(out[f + 3])));
     }
     out[DOWN.Left] = down[0]; out[DOWN.Right] = down[1]; out[TWO] = 0; out[GRIP] = 0.29;
+    if (this.stroll) { this.standing(out, 0); return true; }
     // the racket rides in the hand, head up, and swings with the forearm
     const fd = v2.set(Math.sin(this.turn), 0, Math.cos(this.turn)), ld = v3.set(fd.z, 0, -fd.x);
     const y = V(0, 0.55, 0).addScaledVector(fd, 0.60).addScaledVector(ld, 0.25).add(getV(out, ARM.Right + 3, v1).multiplyScalar(0.55));
@@ -462,10 +468,12 @@ export class Animator {
     this.mood = damp(this.mood, rest ? 1 : 0, 6, dt);
     this.mine.ready.sample(this.time * 0.92, B); B[2] -= 0.045; turnPart(B, CHEST, q2.setFromAxisAngle(X1, 0.16));
     if (this.split < 0.55) { const u = this.split, h = 0.11 * Math.sin(clamp((u - 0.05) / 0.28, 0, 1) * Math.PI), land = 0.10 * smooth(0.28, 0.38, u) * (1 - smooth(0.38, 0.55, u)); B[2] += (h - land) ; B[FOOT.Left + 1] += h; B[FOOT.Right + 1] += h; for (const f of SIDES) B[FOOT[f]] *= 1 + 0.25 * smooth(0.1, 0.33, u) * (1 - smooth(0.4, 0.55, u)); } // split step as the opponent hits
+    // A server who picks another spot walks there along the line, sideways on, racket down; the ball waits in the hand.
+    this.stroll = s.phase === 'ServeReady' && spd > 0.25; if (this.stroll) { const to = Math.cos(Math.atan2(vx, vz) - STROLL) > 0 ? 1 : 0; this.ahead = this.loco < 0.1 ? to : damp(this.ahead ?? to, to, 12, dt); }
     { // two bounces, a look up; anyone who waits longer bounces it again. Never in the way of an early toss
-      let t = this.ready = s.phase === 'ServeReady' ? (this.ready ?? 0) + dt : 0; if (t > 3.4) t = (t - 3.4) % 3.85 - 0.45;
+      let t = this.ready = s.phase === 'ServeReady' && !this.stroll ? (this.ready ?? 0) + dt : 0; if (t > 3.4) t = (t - 3.4) % 3.85 - 0.45;
       const n = Math.floor((t - 0.05) / BOUNCE); this.dribble = s.phase === 'ServeReady' && t > 0.05 && n < 2 ? (t - 0.05) % BOUNCE : -1;
-      this.dw = damp(this.dw ?? 0, s.toServe || (s.phase === 'ServeReady' && t < 0.02 + 2 * BOUNCE) ? 1 : 0, s.toServe ? 9 : 11, dt);
+      this.dw = damp(this.dw ?? 0, s.toServe || (s.phase === 'ServeReady' && !this.stroll && t < 0.02 + 2 * BOUNCE) ? 1 : 0, s.toServe ? 9 : 11, dt);
     }
     if (this.mood > 0.01) {
       const I = this.T0; this.mine.idle.sample(this.time, I);
@@ -483,10 +491,11 @@ export class Animator {
       want = moveA * chase * (0.18 + 0.72 * smooth(2.5, 3.6, spd));
       if (swing) want *= 0.35 + 0.65 * smooth(0.1, 0.5, s.ttc);
     }
+    if (this.stroll) want = STROLL;
     this.turn = wrap(this.turn + clamp(wrap(want - this.turn) * (1 - Math.exp(-(swing ? 7 : 10) * dt)), -9 * dt, 9 * dt));
     this.loco = damp(this.loco, smooth(0.45, 1.5, spd) * (1 - this.lunge), 11, dt);
     const dv = v1.set(vx, 0, vz).sub(this.lastV).divideScalar(Math.max(dt, 1e-3)); this.lastV.set(vx, 0, vz); this.accel.lerp(dv.clampLength(0, 22), 1 - Math.exp(-8 * dt));
-    if (this.run(dt, s, vx, vz, spd, this.L0)) mix(B, this.L0, this.loco * 0.85, this.loco);
+    if (this.run(dt, s, vx, vz, spd, this.L0)) mix(B, this.L0, this.loco * (this.stroll ? 1 : 0.85), this.loco);
 
     // ---- the stroke ----------------------------------------------------------------------------
     const plan = this.plan(s, toModel);

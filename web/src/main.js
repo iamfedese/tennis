@@ -172,7 +172,7 @@ function present(dt, a, b, u) {
     ['Left', 'Right'].forEach((f, k) => { const F = anims[i].foot[f], down = F.locked || F.t >= 1 ? 1 : 0, sp = Math.hypot(s.vx, s.vz); if (down && !stepWas[i][k] && sp > 1) { sfx.step(s.x, s.z, world.v.night, false); world.puff(F.pos.x, 0.01, F.pos.z, s.vx * 0.12, s.vz * 0.12, sp > 2.5 ? 3 : 1, 0.55); } stepWas[i][k] = down; });
     const ac = anims[i].accel; if (ac && !world.v.night) { const br = -(ac.x * s.vx + ac.z * s.vz) * (1), sp = Math.hypot(s.vx, s.vz); if (br > 22 && sp > 1.4 && time - (s.sl ?? -9) > 0.6) { s.sl = time; const c = side > 0 ? -1 : 1, an = Math.atan2(s.vx, s.vz); if (!replay) world.mark(s.x + s.vx * 0.08, s.z + s.vz * 0.08, 0.075, 0.30 + sp * 0.07, an, 0.9, 1); world.puff(s.x, 0.01, s.z, s.vx * 0.5, s.vz * 0.5, 14, 0.95); sfx.step(s.x, s.z, false, true); void c; } }
   }
-  if (b[18] || off.lengthSq() > 1e-7) { const sv = b[30], an = anims[sv], c = sv ? 1 : -1, ps = snap[sv].phase, mine = b[18] && (ps === 'ServeReady' || (ps === 'Toss' && b[17] === 0));
+  if (b[18] || off.lengthSq() > 1e-7) { const sv = b[30], an = anims[sv], c = sv ? 1 : -1, ps = snap[sv].phase, mine = b[18] && !(ps === 'Toss' && b[17]);
     if (mine) { const h = an.ballHeld(hb); bp.set(snap[sv].x + h.x * c, h.y, snap[sv].z + h.z * c); if (an.bounced) { sfx.bounce(5, bp.x, bp.z, world.v.night); world.puff(bp.x, 0.01, bp.z, 0, 0, 3, 0.3); } off.copy(bp); held = true; }
     else if (held) { off.sub(bp); if (off.length() > 0.7) off.set(0, 0, 0); held = false; bp.add(off); } else { off.multiplyScalar(Math.exp(-16 * dt)); bp.add(off); } }
   ball.scale.setScalar(replay ? 0.8 : 1);
@@ -232,7 +232,7 @@ function advance(dt) {
   } else if (mode === 'play' || mode === 'over') {
     if (!paused) { acc = Math.min(acc + dt, 0.1); while (acc >= TICK) { step(); acc -= TICK; } if (wantReplay && cur[1] === OVER && cur[2] > 2.3) beginReplay(); }
     if (!paused && !replay) { present(dt, prev, cur, acc / TICK); drawTrail(!!cur[17] && Math.hypot(cur[11], cur[13]) > 6);
-      const on = cur[1] === OVER && cur[4] >= 0 && cur[2] > 0.95 && cur[2] < 2.45 && !Q.has('noreplay'); if (on !== !!react) { react = on ? { w: points % 3 === 2 && joy < 1 ? 1 - cur[4] : cur[4], x: points % 2 ? 1 : -1, t: 0 } : null; $('#call').classList.toggle('low', on); cutT = 0.26; camInit = false; }
+      const on = cur[1] === OVER && cur[4] >= 0 && cur[2] > 0.95 && cur[2] < 2.45 && !Q.has('noreplay'); if (on !== !!react) { react = on ? { w: points % 3 === 2 && joy < 1 ? 1 - cur[4] : cur[4], x: points % 2 ? 1 : -1, t: 0 } : null; $('#call').classList.toggle('low', on); $('#touch').style.opacity = on ? 0 : 1; cutT = 0.26; camInit = false; }
       if (react) cameraReact(dt); else { cameraPlay(dt); post.focus(0, 0); } hudFrame(dt); }
   }
   cheerT = Math.max(replay ? 0.5 : cur[1] === 2 ? 0 : 0.10, cheerT - dt * 0.16); cheer += (cheerT - cheer) * Math.min(1, dt * 5); world.U.uCheer.value = cheer; world.update(paused ? 0 : dt, time); crowdAudio(dt, mode === 'play' && (cur[1] === 1 || cur[1] === 2) ? 1 : 0.2);

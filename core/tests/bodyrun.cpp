@@ -1,6 +1,6 @@
 // Plays a match with computer players and writes down where every bone of both bodies is, 60 times a second, for
 // web/test/body.mjs to compare with the browser's version.
-// bodyrun motion.bin skeletons.txt seed surface seconds player0 player1 > poses.bin
+// bodyrun motion.bin skeletons.txt seed surface seconds player0 player1 [1: player 0 is steered] > poses.bin
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -23,15 +23,23 @@ int main(int n, char** arg) {
     c.seed = uint32_t(std::atoi(arg[3])), c.surface = Surface(std::atoi(arg[4]));
     c.gamesPerSet = 6, c.setsToWin = 3, c.ai[0] = c.ai[1] = 1;
     c.profile[0].skill = c.profile[1].skill = 0.7f, c.profile[1].aggression = 0.25f + 0.7f * 0.5f;
+    const bool steer = n > 8 && arg[8][0] == '1';
+    if (steer) c.ai[0] = 0;
+    int tick = 0;
     MatchState s;
     initMatch(s, c);
     body::Mover who[2] = {{sk[0], rec, body::styleOf(arg[6])}, {sk[1], rec, body::styleOf(arg[7])}};
     body::Snapshot snap[2];
     uint32_t seen = s.eventCount;
-    const PlayerInput in[2];
+    PlayerInput in[2];
     for (int f = 0; f < std::atoi(arg[5]) * 60; ++f) {
         for (int k = 0; k < 2; ++k) {
             const MatchState was = s;
+            if (steer) {  // the same fidgeting as web/test/play.js
+                const float mx[] = {1, 0, -1, 1, -1, 0, 1}, mz[] = {0, 1, 0, 0, -1, 0, 1};
+                in[0] = {mx[tick / 50 % 7], mz[tick / 65 % 7], uint8_t(tick % 170 < 8 ? 1 : 0)};
+                ++tick;
+            }
             step(s, in);
             for (int i = 0; i < 2; ++i)
                 if (hypot2(s.pl[i].p.x - was.pl[i].p.x, s.pl[i].p.z - was.pl[i].p.z) > 0.6f) who[i].cut();
@@ -57,6 +65,6 @@ int main(int n, char** arg) {
         }
         const int sv = s.score.server;
         bool bounced;
-        if (s.ball.held && (s.pl[sv].phase == PlayerPhase::ServeReady || (s.pl[sv].phase == PlayerPhase::Toss && !s.ball.live))) who[sv].ballHeld(bounced);
+        if (s.ball.held && !(s.pl[sv].phase == PlayerPhase::Toss && s.ball.live)) who[sv].ballHeld(bounced);
     }
 }

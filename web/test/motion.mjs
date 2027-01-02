@@ -15,7 +15,7 @@ function body(id) {
   return { id, bones, root, U: { gaze: { value: new THREE.Vector2() } }, reset() {}, express() {}, physics() { root.updateMatrixWorld(true); } };
 }
 const wasm = (await WebAssembly.instantiate(readFileSync(new URL('assets/tennis.wasm', W)), { env: { emscripten_notify_memory_growth() {} }, wasi_snapshot_preview1: new Proxy({}, { get: () => () => 0 }) })).instance.exports; wasm._initialize?.();
-export const go = (seconds, seed, surface, onFrame) => play({ wasm, chars: ids.map(body), motion, strokes, seconds, seed, surface, onFrame });
+export const go = (seconds, seed, surface, onFrame, steer = !!process.env.STEER) => play({ steer, wasm, chars: ids.map(body), motion, strokes, seconds, seed, surface, onFrame });
 if (process.argv[1]?.endsWith('motion.mjs')) {
   const names = ['Hips', 'Spine2', 'Head', 'RightArm', 'RightForeArm', 'RightHand', 'LeftForeArm', 'LeftHand', 'LeftUpLeg', 'LeftLeg', 'RightLeg', 'RightFoot'], sp = Object.fromEntries(names.map((n) => [n, []])), last = [{}, {}], feet = [{}, {}], miss = {}, slide = [], tele = []; let worst = [], nan = 0, sunk = 0, n = 0;
   const q = new THREE.Quaternion(), pend = [];

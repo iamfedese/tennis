@@ -12,6 +12,8 @@ constexpr float kLiftK = 0.0362f;    // 0.5 rho A / m
 constexpr float kAssist = 1.75f;     // auto-step radius once a shot is committed
 constexpr float kReach = 0.50f;      // how far off the ideal stance a normal stroke still connects
 constexpr float kDiveReach = 1.15f;
+// Stepping to the ball beats the momentum of a run the other way, or the strings would be a metre off at contact.
+constexpr float kStepPush = 2.5f;
 constexpr float kFullCharge = 0.55f; // seconds planted for a full-power shot
 constexpr float kFollow = 0.30f;
 constexpr float kGetUp = 0.75f;
@@ -336,7 +338,7 @@ void strikeServe(MatchState& s, int i) {
 
 // ---- Movement ----------------------------------------------------------------------------
 
-void movePlayer(MatchState& s, int i, float dx, float dz, float speedScale) {
+void movePlayer(MatchState& s, int i, float dx, float dz, float speedScale, float push = 1.f) {
     Player& p = s.pl[i];
     const SurfaceParams sp = surfaceParams(s.cfg.surface);
     const float m = hypot2(dx, dz);
@@ -350,7 +352,7 @@ void movePlayer(MatchState& s, int i, float dx, float dz, float speedScale) {
     const float e = hypot2(ex, ez);
     // Turning into a run is crisp; stopping depends on the surface.
     const bool braking = wx * p.vx + wz * p.vz <= 0.1f || m < 0.1f;
-    const float a = (braking ? sp.brake : sp.accel) * kDt;
+    const float a = (braking ? sp.brake : sp.accel) * push * kDt;
     const float k = e > a ? a / e : 1.f;
     p.vx += ex * k;
     p.vz += ez * k;
@@ -499,12 +501,12 @@ void updatePlayer(MatchState& s, int i, const PlayerInput& in) {
             if (dive) {
                 // The last push off the outside leg is quicker than any running step.
                 const float burst = vmax * 1.3f, want = clampf(d / maxf(p.timeToContact, 0.08f), 0.f, burst);
-                if (d > 1e-3f) movePlayer(s, i, dx / d * want / burst, dz / d * want / burst, 1.3f);
+                if (d > 1e-3f) movePlayer(s, i, dx / d * want / burst, dz / d * want / burst, 1.3f, kStepPush);
             } else {
                 // Arrive early and settle: that settling time is the charge.
                 const float want = clampf(d / maxf(minf(p.timeToContact - 0.05f, 0.16f), kDt), 0.f, vmax);
-                if (d > 1e-3f) movePlayer(s, i, dx / d * want / vmax, dz / d * want / vmax, 1.f);
-                else movePlayer(s, i, 0, 0, 1.f);
+                if (d > 1e-3f) movePlayer(s, i, dx / d * want / vmax, dz / d * want / vmax, 1.f, kStepPush);
+                else movePlayer(s, i, 0, 0, 1.f, kStepPush);
                 if (d < 0.30f) {
                     p.planted += kDt;
                     p.charge = minf(1.f, p.planted / kFullCharge);
